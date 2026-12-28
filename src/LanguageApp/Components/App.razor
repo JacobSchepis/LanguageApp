@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="bn">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <ResourcePreloader />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;600;700&family=Anek+Latin:wght@400;600;700&family=Noto+Sans+SC:wght@400;600&display=swap" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="icon" href="data:," />
+    <ImportMap />
+    <HeadOutlet @rendermode="browserOnly" />
+</head>
+
+<body>
+    <Routes @rendermode="browserOnly" />
+    <p class="wait boot">Loading your cards…</p>
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+
+</html>
+
+@code {
+    // Nothing is rendered on the server first: the server does not know the learner's local day or voices.
+    static readonly InteractiveWebAssemblyRenderMode browserOnly = new(prerender: false);
+}

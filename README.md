@@ -2,9 +2,12 @@
 
 A personal app for learning Bangla and Mandarin: flashcards with spaced repetition, a reader that swaps some English sentences into the language being learned, and handwriting practice.
 
-Status: a working HTML/JavaScript prototype exists. The real app (C#, hosted on Azure) has not been started. Read [HANDOFF.md](HANDOFF.md) first.
+Status: flashcards (Study and Cards) work locally. The reader, writing practice, sign-in and Azure hosting are still to come. Read [HANDOFF.md](HANDOFF.md) first.
+
+Run it with `dotnet run --project src/LanguageApp --launch-profile http`, then open http://localhost:5145. Run the tests with `dotnet test`.
 
 - `HANDOFF.md`: goals, decisions, behaviour to carry over, build order
+- `src/`, `tests/`: the app (Blazor, ASP.NET Core, SQLite) and its tests
 - `content/`: starter cards and Bangla letters as JSON, ready to seed a database
 - `prototype/`: the prototype, as a reference for behaviour and looks
 

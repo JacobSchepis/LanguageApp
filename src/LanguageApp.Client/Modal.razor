@@ -1,0 +1,16 @@
+@inject IJSRuntime JS
+
+<dialog @ref="dialog" @oncancel="OnClose" @oncancel:preventDefault>@ChildContent</dialog>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    ElementReference dialog;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await using var browser = await JS.InvokeAsync<IJSObjectReference>("import", "./learner.js");
+        await browser.InvokeVoidAsync("showModal", dialog);
+    }
+}

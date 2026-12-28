@@ -1,0 +1,61 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject Learner Learner
+
+<header>
+    <h1>Bangla and Mandarin</h1>
+    <div class="langs" role="group" aria-label="Language">
+        <button lang="bn" aria-pressed="@Pressed("bn")" @onclick='() => Learner.SetLanguage("bn")'>বাংলা</button>
+        <button lang="zh-CN" aria-pressed="@Pressed("zh")" @onclick='() => Learner.SetLanguage("zh")'>中文</button>
+    </div>
+    <button class="plain" disabled="@(!Learner.Ready)" @onclick="OpenSettings">Settings</button>
+</header>
+<nav aria-label="Sections">
+    <NavLink href="" Match="NavLinkMatch.All">Study</NavLink>
+    <NavLink href="cards">Cards</NavLink>
+</nav>
+<p id="note" role="status" hidden="@(Learner.Note == "")">@Learner.Note</p>
+<main id="main">
+    @if (Learner.Ready) { @Body } else if (Learner.Note == "") { <p class="wait">Loading your cards…</p> }
+</main>
+
+@if (perDay is not null)
+{
+    <Modal OnClose="Close">
+        <form @onsubmit="Save">
+            <h2>Settings</h2>
+            <label>New cards a day, per language<input type="number" min="0" max="@LearnerSettings.MaxNewCardsPerDay" required @bind="perDay" /></label>
+            <p class="err" role="status" style="margin:0">@problem</p>
+            <div class="row"><button class="go">Save</button><button type="button" @onclick="Close">Cancel</button></div>
+        </form>
+    </Modal>
+}
+
+<div id="blazor-error-ui" data-nosnippet>
+    Something went wrong. <a href="." class="reload">Reload</a> <span class="dismiss">✕</span>
+</div>
+
+@code {
+    int? perDay;
+    string? problem;
+
+    string Pressed(string language) => Learner.Language == language ? "true" : "false";
+
+    protected override Task OnInitializedAsync()
+    {
+        Learner.Changed += Redraw;
+        return Learner.StartAsync();
+    }
+
+    void Redraw() => InvokeAsync(StateHasChanged);
+    void OpenSettings() => (perDay, problem) = (Learner.Settings.NewCardsPerDay, null);
+    void Close() => perDay = null;
+
+    async Task Save()
+    {
+        problem = await Learner.SaveSettingsAsync(new() { NewCardsPerDay = Math.Clamp(perDay ?? 0, 0, LearnerSettings.MaxNewCardsPerDay) });
+        if (problem is null) Close();
+    }
+
+    public void Dispose() => Learner.Changed -= Redraw;
+}

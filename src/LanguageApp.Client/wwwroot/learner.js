@@ -1,0 +1,28 @@
+// The few browser features Blazor cannot reach by itself.
+const synth = window.speechSynthesis;
+const voiceFor = lang => synth?.getVoices().find(v => lang === 'bn' ? /^bn/i.test(v.lang) : /^(zh[-_](CN|Hans)|cmn)/i.test(v.lang));
+
+export function start(app) {
+  synth?.addEventListener?.('voiceschanged', () => app.invokeMethodAsync('VoicesChanged'));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) app.invokeMethodAsync('CameBack'); });
+  // A button with data-key="x" is pressed by the x key.
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || document.querySelector('dialog[open]') || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    if (e.key === ' ' && /BUTTON|A/.test(e.target.tagName)) return;
+    const button = document.querySelector(`[data-key="${CSS.escape(e.key)}"]`) ?? (e.key === ' ' && document.querySelector('[data-key=space]'));
+    if (button) { e.preventDefault(); button.click(); }
+  });
+}
+export const load = () => { try { return JSON.parse(localStorage.getItem('learner') || '{}'); } catch { return {}; } };
+export const save = prefs => { try { localStorage.setItem('learner', JSON.stringify(prefs)); } catch { } };
+export const setLanguage = lang => { document.documentElement.dataset.lang = lang; };
+export const canSay = lang => !!voiceFor(lang);
+export function speak(text, lang) {
+  const voice = voiceFor(lang);
+  if (!voice) return;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = voice; u.lang = voice.lang; u.rate = .85;
+  synth.speak(u);
+}
+export const showModal = dialog => dialog.showModal();

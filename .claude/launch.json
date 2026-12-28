@@ -1,1 +1,4 @@
-{"version":"0.0.1","configurations":[{"name":"prototype","runtimeExecutable":"node","runtimeArgs":["prototype/test/serve.js"],"port":4173}]}
+{"version":"0.0.1","configurations":[
+  {"name":"app","runtimeExecutable":"dotnet","runtimeArgs":["run","--project","src/LanguageApp","--launch-profile","http"],"port":5145},
+  {"name":"prototype","runtimeExecutable":"node","runtimeArgs":["prototype/test/serve.js"],"port":4173}
+]}

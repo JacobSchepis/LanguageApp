@@ -1,6 +1,6 @@
 # Handoff
 
-Written 2026-12-29 at the end of the prototype session.
+Written 2026-12-29 at the end of the prototype session. Updated the same day after build steps 1 to 3.
 
 ## What the owner wants
 
@@ -16,26 +16,27 @@ A Duolingo-like web app tailored to them, for **Bangla** (knows very little) and
 ## Where things stand
 
 - `prototype/` works as plain HTML, CSS and JavaScript. It relied on Claude's artifact hosting for sign-in, database, AI and some voice, and none of that carries over.
-- No C# has been written, no Azure resources exist, and there is no GitHub remote.
+- The real app is in `src/`, with tests in `tests/`. Study and Cards work locally on SQLite, and progress is saved on the server. The reader, writing pages, AI, sign-in and Azure voices are not built.
+- No Azure resources exist, and there is no GitHub remote.
 - A hosted copy of the prototype is still on the owner's Claude account, private to them. Any progress saved there is not in this repo.
 
-Tested in a browser with fake AI and storage: study, grading, undo, typing, the reader, adding words from the reader, AI card suggestions, tracing, stroke-order loading, and phone width.
+The prototype was tested in a browser with fake AI and storage: study, grading, undo, typing, the reader, adding words from the reader, AI card suggestions, tracing, stroke-order loading, and phone width.
 
-**Not tested:** real AI output, sync between two devices, real audio, and completing a whole stroke-order drawing.
+**Not tested in the prototype:** real AI output, sync between two devices, real audio, and completing a whole stroke-order drawing.
 
 ## Open questions for the owner
 
-1. **Blazor, or Angular with an ASP.NET Core backend?** Not decided. Recommendation: Blazor, unless they already know Angular or want it for work. The backend is the same either way.
+1. ~~Blazor or Angular?~~ **Settled 2026-12-29: Blazor.**
 2. **Bangladesh or West Bengal Bangla?** The starter cards assume Bangladesh (পানি, not জল).
 3. **AI provider:** Claude or Azure OpenAI. Billed by use, separately from any Claude plan.
 4. **Monthly budget** for Azure and AI. Check current prices before choosing tiers.
 5. **Sign-in:** Microsoft or Google account.
 
-Only question 1 blocks the start.
+Question 3 comes next: the reader needs it.
 
 ## Proposed setup
 
-Recommended in the last session. The owner has not confirmed it.
+The owner has confirmed Blazor. The rest was recommended and not objected to; App, Backend and SQLite are built.
 
 | Part | Choice | Reason |
 |---|---|---|
@@ -48,6 +49,22 @@ Recommended in the last session. The owner has not confirmed it.
 | Hosting | Azure App Service | Simple deployment |
 
 Found on the machine: .NET SDK 10.0.405 and 8.0, Azure CLI, Azure Functions tools, Docker, git, GitHub CLI. Whether `az` and `gh` are signed in was not checked.
+
+## How the app is laid out
+
+- `src/LanguageApp.Core`: cards, `Scheduler`, `StudyQueue`, `Answers`. No database or browser code, so server and browser share it.
+- `src/LanguageApp`: server. `Api.cs` has the endpoints, `Data/` the database, migrations and first-run seeding.
+- `src/LanguageApp.Client`: pages that run in the browser. `Learner.cs` holds the shared state and does the saving.
+
+Decisions made while building:
+
+- **The browser schedules, the server stores.** Grading is applied at once and saved in the background, with retries. Only the browser knows the learner's local day. Closing the page while offline loses unsaved answers.
+- **Learning cards store a UTC time, review cards a calendar day** (`DueOn`), so changing time zone does not shift reviews.
+- **Each card has a version.** A save from a device with an old copy is refused, and that device then shows the saved card.
+- **Starter cards are loaded once**, when the database is created. Later changes to `content/` do not reach an existing database, so corrections need an edit in the app or a migration.
+- **There is no sign-in, so the API is open to anyone who can reach it.** Keep it on localhost until step 5.
+- Fonts still come from Google Fonts.
+- The local database is `src/LanguageApp/languageapp.db`. Git ignores it, and it holds real progress, so don't delete it.
 
 ## Behaviour to carry over
 
@@ -110,9 +127,9 @@ These were written by Claude and have **not been checked by a native speaker**.
 
 ## Suggested build order
 
-1. Settle question 1. Create the solution with a shared library, server, client and tests.
-2. Scheduling in the shared library, test-first, using the table above.
-3. Cards and Study on SQLite, seeded from `content/`.
+1. Done: solution with a shared library, server, client and tests.
+2. Done: scheduling in the shared library.
+3. Done: Cards and Study on SQLite, seeded from `content/`.
 4. AI interface and the reader. Judge real output with the owner early: translation quality and difficulty are the biggest unknowns.
 5. Sign-in, then Azure deployment, once prices are agreed.
 6. Azure voices, then the writing pages.

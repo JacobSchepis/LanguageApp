@@ -1,0 +1,84 @@
+using LanguageApp.Core;
+using LanguageApp.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace LanguageApp;
+
+public static class Api
+{
+    public static void MapApi(this WebApplication app)
+    {
+        var api = app.MapGroup("/api");
+
+        api.MapGet("/cards", (AppDb db) => db.Cards.AsNoTracking().ToListAsync());
+
+        api.MapPost("/cards", async (CardText text, AppDb db, TimeProvider time) =>
+        {
+            if (Problem(text) is { } problem) return Results.BadRequest(problem);
+            var card = new Card { Id = Guid.CreateVersion7(), AddedUtc = time.GetUtcNow().UtcDateTime };
+            Apply(card, text);
+            db.Cards.Add(card);
+            await db.SaveChangesAsync();
+            return Results.Ok(card);
+        });
+
+        api.MapPut("/cards/{id:guid}", async (Guid id, EditCard edit, AppDb db) =>
+            Problem(edit.Text) is { } problem ? Results.BadRequest(problem) : await Change(db, id, edit.Version, c => Apply(c, edit.Text)));
+
+        api.MapPut("/cards/{id:guid}/progress", async (Guid id, SaveProgress save, AppDb db) =>
+            Valid(save.Progress) ? await Change(db, id, save.Version, c => c.Progress = save.Progress) : Results.BadRequest("That progress is not valid."));
+
+        api.MapDelete("/cards/{id:guid}", async (Guid id, AppDb db) =>
+        {
+            await db.Cards.Where(c => c.Id == id).ExecuteDeleteAsync();
+            return Results.NoContent();
+        });
+
+        api.MapGet("/settings", (AppDb db) => db.Settings.AsNoTracking().SingleAsync());
+
+        api.MapPut("/settings", async (LearnerSettings settings, AppDb db) =>
+        {
+            var saved = await db.Settings.SingleAsync();
+            saved.NewCardsPerDay = Math.Clamp(settings.NewCardsPerDay, 0, LearnerSettings.MaxNewCardsPerDay);
+            await db.SaveChangesAsync();
+            return saved;
+        });
+    }
+
+    /// <summary>Saves only if nothing else has changed the card since the caller last saw it.</summary>
+    static async Task<IResult> Change(AppDb db, Guid id, int version, Action<Card> change)
+    {
+        var card = await db.Cards.FindAsync(id);
+        if (card is null) return Results.NotFound();
+        if (card.Version != version) return Results.Conflict();
+        change(card);
+        card.Version++;
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateConcurrencyException) { return Results.Conflict(); }
+        return Results.Ok(card);
+    }
+
+    static void Apply(Card card, CardText t)
+    {
+        (card.Language, card.Topic, card.Word) = (t.Language, t.Topic.Trim(), t.Word.Trim());
+        (card.Pronunciation, card.English) = (t.Pronunciation.Trim(), t.English.Trim());
+        (card.Example, card.ExampleEnglish) = (t.Example.Trim(), t.ExampleEnglish.Trim());
+    }
+
+    static string? Problem(CardText t) =>
+        t.Language is not ("bn" or "zh") ? "The language must be bn or zh."
+        : string.IsNullOrWhiteSpace(t.Word) || string.IsNullOrWhiteSpace(t.English) ? "A card needs a word and its English."
+        : new[] { t.Topic, t.Word, t.Pronunciation, t.English }.Any(s => s is null || s.Length > Card.MaxText)
+            || new[] { t.Example, t.ExampleEnglish }.Any(s => s is null || s.Length > Card.MaxExample) ? "Some text is missing or too long."
+        : null;
+
+    static bool Valid(Progress? p) =>
+        p is { IntervalDays: >= 0 and <= Scheduler.LongestInterval, Step: 0 or 1, Ease: >= Scheduler.LowestEase and < 1000, Lapses: >= 0, Repetitions: >= 0 }
+        && p.State switch
+        {
+            CardState.New => p == Progress.None,
+            CardState.Learning => p is { DueAtUtc: not null, DueOn: null, FirstStudied: not null },
+            CardState.Review => p is { DueOn: not null, DueAtUtc: null, FirstStudied: not null },
+            _ => false
+        };
+}

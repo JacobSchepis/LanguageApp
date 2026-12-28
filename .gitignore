@@ -480,3 +480,8 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# The local database, with real study progress in it
+*.db
+*.db-shm
+*.db-wal

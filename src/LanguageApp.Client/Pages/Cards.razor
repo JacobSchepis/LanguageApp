@@ -1,0 +1,136 @@
+@page "/cards"
+@implements IDisposable
+@inject Learner Learner
+
+<PageTitle>@Learner.LanguageName cards</PageTitle>
+
+<div class="sheetlike">
+    <h2>@Learner.LanguageName cards</h2>
+    <p class="sub">@all.Count cards: @Count("Known") known, @Count("Reviewing") reviewing, @Count("Learning") learning, @Count("New") new.</p>
+
+    <form @onsubmit="Add">
+        <div class="two" style="gap:10px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+            <label>@Learner.LanguageName<input @ref="wordBox" @bind="word" lang="@Learner.Tag" required maxlength="@Card.MaxText" /></label>
+            <label>Pronunciation<input @bind="pronunciation" maxlength="@Card.MaxText" /></label>
+            <label>English<input @bind="english" required maxlength="@Card.MaxText" /></label>
+        </div>
+        <div class="row"><button class="go" disabled="@busy">Add this card</button><span class="err" role="status">@problem</span></div>
+    </form>
+
+    <div class="filters">
+        <input type="search" aria-label="Search cards" placeholder="Search cards" @bind="search" @bind:event="oninput" @bind:after="() => limit = Page" />
+        <select aria-label="Topic" @bind="topic" @bind:after="() => limit = Page">
+            <option value="">All topics</option>
+            @foreach (var t in Learner.Topics) { <option value="@t">@t</option> }
+        </select>
+    </div>
+
+    @if (found.Count == 0) { <p class="sub">No cards match. Try another word or topic.</p> }
+    <ul class="list">
+        @foreach (var c in found.Take(limit))
+        {
+            <li @key="c.Id">
+                <span class="w" lang="@Learner.Tag">@c.Word</span>
+                <span class="m">@c.English<small>@c.Pronunciation</small></span>
+                <small class="st">@Status(c)</small>
+                <button aria-label="Edit @c.English" @onclick="() => Edit(c)">Edit</button>
+            </li>
+        }
+    </ul>
+    @if (found.Count > limit) { <button @onclick="() => limit += Page">Show more</button> }
+</div>
+
+@if (editing is not null)
+{
+    <Modal OnClose="Close">
+        <form @onsubmit="Save">
+            <h2>Edit card</h2>
+            <label>@Learner.LanguageName<input @bind="e.Word" lang="@Learner.Tag" required maxlength="@Card.MaxText" /></label>
+            <label>Pronunciation<input @bind="e.Pronunciation" maxlength="@Card.MaxText" /></label>
+            <label>English<input @bind="e.English" required maxlength="@Card.MaxText" /></label>
+            <label>Topic<input @bind="e.Topic" maxlength="@Card.MaxText" /></label>
+            <p class="err" role="status" style="margin:0">@editProblem</p>
+            <div class="row">
+                <button class="go" disabled="@busy">Save</button>
+                <button type="button" @onclick="Close">Cancel</button>
+                <button type="button" style="margin-left:auto" disabled="@busy" @onclick="Delete">@(sure ? "Delete for good?" : "Delete card")</button>
+            </div>
+        </form>
+    </Modal>
+}
+
+@code {
+    const int Page = 100;
+    string word = "", pronunciation = "", english = "", search = "", topic = "", language = "";
+    string? problem, editProblem;
+    int limit = Page;
+    bool busy, sure;
+    ElementReference wordBox;
+    Card? editing;
+    (string Word, string Pronunciation, string English, string Topic) e;
+
+    List<Card> all => [.. Learner.InLanguage];
+    List<Card> found => [.. all.Where(Matches)];
+
+    protected override void OnInitialized()
+    {
+        language = Learner.Language;
+        Learner.Changed += Update;
+    }
+
+    void Update()
+    {
+        if (language != Learner.Language) (language, search, topic, limit, problem) = (Learner.Language, "", "", Page, null);
+        StateHasChanged();
+    }
+
+    bool Matches(Card c)
+    {
+        var text = search.Trim();
+        var sound = Answers.Flatten(text);
+        return (topic == "" || c.Topic == topic)
+            && (text == "" || c.Word.Contains(text) || c.English.Contains(text, StringComparison.OrdinalIgnoreCase)
+                || sound != "" && Answers.Flatten(c.Pronunciation).Contains(sound));
+    }
+
+    int Count(string status) => all.Count(c => Status(c) == status);
+    static string Status(Card c) => c.Progress switch
+    {
+        { State: CardState.New } => "New",
+        { State: CardState.Learning } => "Learning",
+        { IntervalDays: >= 21 } => "Known",
+        _ => "Reviewing"
+    };
+
+    async Task Add()
+    {
+        busy = true;
+        problem = await Learner.AddAsync(new(Learner.Language, "My cards", word, pronunciation, english));
+        busy = false;
+        if (problem is not null) return;
+        word = pronunciation = english = "";
+        Learner.Say("Card added.", 3);
+        await wordBox.FocusAsync();
+    }
+
+    void Edit(Card c) => (editing, e, editProblem, sure) = (c, (c.Word, c.Pronunciation, c.English, c.Topic), null, false);
+    void Close() => editing = null;
+
+    async Task Save() => await Finish(Learner.EditAsync(editing!, new(editing!.Language, e.Topic, e.Word, e.Pronunciation, e.English, editing.Example, editing.ExampleEnglish)));
+
+    async Task Delete()
+    {
+        if (!sure) { sure = true; return; }
+        await Finish(Learner.DeleteAsync(editing!));
+    }
+
+    async Task Finish(Task<string?> work)
+    {
+        busy = true;
+        editProblem = await work;
+        busy = false;
+        if (editProblem is null) Close();
+    }
+
+    public void Dispose() => Learner.Changed -= Update;
+}
