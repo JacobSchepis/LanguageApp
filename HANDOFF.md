@@ -1,0 +1,121 @@
+# Handoff
+
+Written 2026-12-29 at the end of the prototype session.
+
+## What the owner wants
+
+A Duolingo-like web app tailored to them, for **Bangla** (knows very little) and **Mandarin** (knows some).
+
+- Goals: speak and understand, read the scripts, write or type them, and learn vocabulary for topics they choose.
+- **Flashcards** with spaced repetition.
+- **AI mixed reading**, their own idea: ordinary English reading where some sentences are replaced by their translation.
+- Less gamification than Duolingo.
+- Used on both phone and computer, with synced progress.
+- Hosted on **Azure**, not on Claude. C# preferred; they suggested Blazor.
+
+## Where things stand
+
+- `prototype/` works as plain HTML, CSS and JavaScript. It relied on Claude's artifact hosting for sign-in, database, AI and some voice, and none of that carries over.
+- No C# has been written, no Azure resources exist, and there is no GitHub remote.
+- A hosted copy of the prototype is still on the owner's Claude account, private to them. Any progress saved there is not in this repo.
+
+Tested in a browser with fake AI and storage: study, grading, undo, typing, the reader, adding words from the reader, AI card suggestions, tracing, stroke-order loading, and phone width.
+
+**Not tested:** real AI output, sync between two devices, real audio, and completing a whole stroke-order drawing.
+
+## Open questions for the owner
+
+1. **Blazor, or Angular with an ASP.NET Core backend?** Not decided. Recommendation: Blazor, unless they already know Angular or want it for work. The backend is the same either way.
+2. **Bangladesh or West Bengal Bangla?** The starter cards assume Bangladesh (পানি, not জল).
+3. **AI provider:** Claude or Azure OpenAI. Billed by use, separately from any Claude plan.
+4. **Monthly budget** for Azure and AI. Check current prices before choosing tiers.
+5. **Sign-in:** Microsoft or Google account.
+
+Only question 1 blocks the start.
+
+## Proposed setup
+
+Recommended in the last session. The owner has not confirmed it.
+
+| Part | Choice | Reason |
+|---|---|---|
+| App | Blazor Web App, .NET 10, WebAssembly for interactive pages | Instant response on a phone; Blazor Server needs a constant connection |
+| Backend | ASP.NET Core API in the same solution | Keeps AI and speech keys on the server |
+| Data | EF Core: SQLite in development, Azure SQL when hosted | Migrations differ between the two, so test against SQL Server before deploying |
+| Sign-in | External account, allow-listed to the owner | No passwords; nobody else can spend AI credit |
+| AI | One interface with swappable providers | Keeps question 3 open |
+| Voice | Azure AI Speech | Bangla audio cannot depend on the device; the dev PC's browser had no Bangla voice |
+| Hosting | Azure App Service | Simple deployment |
+
+Found on the machine: .NET SDK 10.0.405 and 8.0, Azure CLI, Azure Functions tools, Docker, git, GitHub CLI. Whether `az` and `gh` are signed in was not checked.
+
+## Behaviour to carry over
+
+`prototype/app/app.js` is the reference. Function names are given so they can be found.
+
+### Scheduling (`schedule`, `queue`)
+
+A card is new, learning or in review. Ease starts at 2.5 and never goes below 1.3. Intervals are capped at 365 days.
+
+| State | Again | Hard | Good | Easy |
+|---|---|---|---|---|
+| New or learning, first step | first step, 1 min | same step, 6 min | second step, 10 min | review, 4 days |
+| Learning, second step | first step, 1 min | same step, 6 min | review, 1 day | review, 4 days |
+| Review | learning second step, 5 min; interval × 0.3 (min 1); ease − 0.2 | interval × 1.2, at least +1 day; ease − 0.15 | interval × ease, at least +2 days | interval × ease × 1.3, at least +3 days; ease + 0.15 |
+
+- The multiplication uses the ease from before the change.
+- A lapsed card keeps its reduced interval and returns to it on Good. Easy gives that interval or 4 days, whichever is longer.
+- Order: learning cards due now, then reviews due by the end of the day, then new cards, then learning cards due within 20 minutes.
+- Default 10 new cards a day per language, with a "Learn 5 more" option. The owner's own cards come before starter cards.
+- "Day" means the learner's local day. The server must not use UTC or its own clock's day.
+
+### Study (`study`, `modeOf`, `judge`)
+
+- Modes: Recognise, Recall, Listen, Type. A brand-new card always shows the word first, whatever the mode.
+- Typed answers accept the script or the romanisation, ignoring case, spaces, punctuation and tone marks. The learner still grades themselves.
+- One-step undo. Keys: space to reveal, 1 to 4 to grade, Z to undo.
+
+### Reader (`sentences`, `pages`, `mixPage`, `ruby`)
+
+1. Our code splits the English into numbered sentences, keeping `"Where is it?" he asked.` in one piece, and into pages of about 1,400 characters.
+2. The AI gets the numbered list and how many to swap (10% to 100%, default 30%). It picks sentences whose meaning can be guessed from context, and is told the learner's level and up to 80 words they have studied.
+3. It replies with one JSON object per line: sentence number, translation, romanisation, and a word list with meanings. Lines appear on the page as they arrive, and malformed ones are skipped.
+4. Sentences that aren't swapped always show the original text, never an AI copy.
+5. Tapping a swapped sentence shows the English, the pronunciation and each word. Tapping a word makes a flashcard with that sentence as its example.
+6. Mixed pages are saved, so rereading costs nothing.
+
+If sentence splitting ever changes, saved mixes stop lining up. Store the split sentences with the reading in the new version.
+
+### Other AI use (`writeStory`, `suggest`)
+
+Write a short English piece on a requested topic, then mix it. Suggest 12 cards on a topic, which the owner ticks before they are added. The prompts are in these functions. Treat all AI output as text, never HTML.
+
+### Writing (`write`, `ink`, `strokes`)
+
+- Bangla: freehand tracing over a grey letter. No stroke-order data was found or searched for.
+- Mandarin: `hanzi-writer` 3.7.3 with `hanzi-writer-data` 2.0.1, which needs JavaScript interop in Blazor. Serve both from the app and check their licences.
+
+### Looks
+
+Magenta (rickshaw-art) for Bangla, cobalt (porcelain) for Mandarin, light and dark, navigation at the bottom on phones. Fonts: Anek Latin, Anek Bangla, Noto Sans SC. `style.css` should mostly carry over.
+
+Pronunciation above words needs `ruby-align: center` and an inline-block wrapper around the word. Without them the browser stretches Bangla letters apart (চা becomes "চ া").
+
+## Content
+
+- `content/starter-cards.json`: 84 Bangla and 82 Mandarin cards.
+- `content/bangla-letters.json`: 82 letters, vowel signs, joined letters and numerals.
+
+These were written by Claude and have **not been checked by a native speaker**.
+
+## Suggested build order
+
+1. Settle question 1. Create the solution with a shared library, server, client and tests.
+2. Scheduling in the shared library, test-first, using the table above.
+3. Cards and Study on SQLite, seeded from `content/`.
+4. AI interface and the reader. Judge real output with the owner early: translation quality and difficulty are the biggest unknowns.
+5. Sign-in, then Azure deployment, once prices are agreed.
+6. Azure voices, then the writing pages.
+7. Later: speaking practice with pronunciation feedback.
+
+Get steps 1 to 4 running locally before creating anything on Azure.

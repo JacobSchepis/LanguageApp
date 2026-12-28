@@ -1,0 +1,3 @@
+const http=require('http'),fs=require('fs'),path=require('path');const T={js:'text/javascript',css:'text/css',html:'text/html'};
+http.createServer((q,r)=>{let p=q.url.split('?')[0];if(p==='/')p='/index.html';const stub=p==='/stub.html';const f=p==='/stub.js'?path.join(__dirname,'stub.js'):path.join(__dirname,'../app',path.basename(stub?'index.html':p));
+fs.readFile(f,(e,b)=>{if(e){r.writeHead(404);return r.end()}if(stub)b=String(b).replace('<script src="decks.js">','<script src="stub.js"></script><script src="decks.js">');r.writeHead(200,{'content-type':(T[path.extname(f).slice(1)]||'text/plain')+'; charset=utf-8','cache-control':'no-store'});r.end(b)})}).listen(4173,'127.0.0.1');

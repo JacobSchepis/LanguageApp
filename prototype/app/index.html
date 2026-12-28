@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="bn">
+<head>
+<meta charset="utf-8">
+<title>Bangla and Mandarin</title>
+<meta name="claude:search" content="A personal language-learning app for Bangla and Mandarin, in the spirit of Duolingo without points or streaks. Study spaced-repetition flashcards, read English texts in which Claude swaps some sentences into the language being learned, and practise writing Bangla letters and Chinese characters. Bold magenta for Bangla, cobalt blue for Mandarin.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@400;600;700&family=Anek+Latin:wght@400;600;700&family=Noto+Sans+SC:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Bangla and Mandarin</h1>
+  <div class="langs" role="group" aria-label="Language">
+    <button data-act="lang" data-v="bn" lang="bn">বাংলা</button>
+    <button data-act="lang" data-v="zh" lang="zh-CN">中文</button>
+  </div>
+  <button class="plain" data-act="settings" id="setbtn">Settings</button>
+</header>
+<nav aria-label="Sections">
+  <a href="#study">Study</a><a href="#read">Read</a><a href="#write">Write</a><a href="#cards">Cards</a>
+</nav>
+<p id="note" role="status" hidden></p>
+<main id="main"><p class="wait">Loading your cards…</p></main>
+<section id="sheet" aria-label="Details" hidden></section>
+<dialog id="dlg"></dialog>
+<script src="decks.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
