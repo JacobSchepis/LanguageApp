@@ -4,28 +4,22 @@ namespace LanguageApp.Tests;
 
 public class AnswerTests
 {
-    static readonly Card Mandarin = new() { Word = "你最近怎么样？", Pronunciation = "nǐ zuìjìn zěnmeyàng?" };
-    static readonly Card Bangla = new() { Word = "হ্যাঁ", Pronunciation = "hyã" };
+    static Mark Check(string typed, string word, string pronunciation, string language) =>
+        new Marking(language, [.. Marking.WaysToWrite(new Card { Word = word, Pronunciation = pronunciation })]).Check(typed);
 
     [Theory]
     [InlineData("你最近怎么样？")]
     [InlineData(" 你最近 怎么样")]
-    public void Script_matches_without_spaces_or_punctuation(string typed) => Assert.Equal(AnswerMatch.Script, Answers.Check(typed, Mandarin));
-
-    [Theory]
     [InlineData("nǐ zuìjìn zěnmeyàng?")]
     [InlineData("NI zuijin zen me yang")]
-    public void Romanisation_matches_without_case_or_tones(string typed) => Assert.Equal(AnswerMatch.Sound, Answers.Check(typed, Mandarin));
+    public void Spaces_punctuation_case_and_tones_do_not_matter(string typed) => Assert.Equal(Mark.Right, Check(typed, "你最近怎么样？", "nǐ zuìjìn zěnmeyàng?", "zh"));
+
+    [Theory]
+    [InlineData("হ্যাঁ", Mark.Right)]
+    [InlineData("hya", Mark.Right)]
+    [InlineData("না", Mark.Wrong)]
+    public void Bangla_matches_too(string typed, Mark mark) => Assert.Equal(mark, Check(typed, "হ্যাঁ", "hyã", "bn"));
 
     [Fact]
-    public void Bangla_matches_too()
-    {
-        Assert.Equal(AnswerMatch.Script, Answers.Check("হ্যাঁ", Bangla));
-        Assert.Equal(AnswerMatch.Sound, Answers.Check("hya", Bangla));
-        Assert.Equal(AnswerMatch.None, Answers.Check("না", Bangla));
-    }
-
-    [Fact]
-    public void A_card_without_pronunciation_never_matches_by_sound() =>
-        Assert.Equal(AnswerMatch.None, Answers.Check("?", new Card { Word = "না", Pronunciation = "" }));
+    public void Punctuation_alone_never_matches_a_card_without_pronunciation() => Assert.Equal(Mark.Wrong, Check("?", "না", "", "bn"));
 }

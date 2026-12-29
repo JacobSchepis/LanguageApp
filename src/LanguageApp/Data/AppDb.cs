@@ -4,6 +4,14 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace LanguageApp.Data;
 
+/// <summary>What the server remembers about this database. One row.</summary>
+public sealed class LearnerSettings
+{
+    public int Id { get; set; } = 1;
+    /// <summary>Which edition of the starter cards it has.</summary>
+    public int ContentVersion { get; set; }
+}
+
 public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
 {
     public DbSet<Card> Cards => Set<Card>();
@@ -19,6 +27,7 @@ public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
             card.Property(c => c.Id).ValueGeneratedNever();
             card.Property(c => c.Language).HasMaxLength(2);
             card.Property(c => c.Topic).HasMaxLength(Card.MaxText);
+            card.Property(c => c.Section).HasMaxLength(Card.MaxText);
             card.Property(c => c.Meaning).HasMaxLength(Card.MaxMeaning);
             card.Property(c => c.Note).HasMaxLength(Card.MaxExample);
             card.Property(c => c.Accepted).HasMaxLength(Card.MaxAccepted);

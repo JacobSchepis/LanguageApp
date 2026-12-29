@@ -1,7 +1,8 @@
-@* A word or sentence with its romanisation underneath. *@
-<span lang="@Languages.Tag(Phrase.Language)">@Phrase.Text</span>@if (Phrase.Sound != "" && !HideSound) { <small>@Phrase.Sound</small> }
+@* A word or sentence with its pinyin or phonetics underneath, unless those are turned off. *@
+<span lang="@Languages.Tag(Phrase.Language)">@Phrase.Text</span><Sound Text="@Phrase.Sound" Language="@Phrase.Language" Word="@Phrase.Text" Always="Always" CanPeek="CanPeek" />
 
 @code {
     [Parameter, EditorRequired] public Phrase Phrase { get; set; } = null!;
-    [Parameter] public bool HideSound { get; set; }
+    [Parameter] public bool Always { get; set; }
+    [Parameter] public bool CanPeek { get; set; }
 }

@@ -4,32 +4,36 @@
 @inject NavigationManager Navigation
 
 <header>
-    <h1>Bangla and Mandarin</h1>
-    <div class="langs" role="group" aria-label="Language">
-        <button lang="bn" aria-pressed="@Pressed("bn")" @onclick='() => Learner.Choose("bn")'>বাংলা</button>
-        <button lang="zh-CN" aria-pressed="@Pressed("zh")" @onclick='() => Learner.Choose("zh")'>中文</button>
-        <button aria-pressed="@Pressed(Languages.Both)" @onclick="() => Learner.Choose(Languages.Both)">Both</button>
+    <h1>@Learner.ChoiceName</h1>
+    <div class="langs" role="group" aria-label="Languages to practise">
+        @foreach (var l in Languages.All)
+        {
+            <button lang="@Languages.Tag(l)" title="@Languages.Name(l)" aria-pressed="@(Learner.Chosen.Contains(l) ? "true" : "false")" @onclick="() => Learner.Toggle(l)">@Languages.OwnName(l)</button>
+        }
     </div>
     <button class="plain" disabled="@(!Learner.Ready)" @onclick="OpenSettings">Settings</button>
 </header>
 <nav aria-label="Sections">
     <NavLink href="" Match="NavLinkMatch.All">Modules</NavLink>
-    <NavLink href="study">Study</NavLink>
+    <NavLink href="practise">Practise</NavLink>
     <NavLink href="cards">All words</NavLink>
+    <NavLink href="exercises">Exercises</NavLink>
 </nav>
 <p id="note" role="status" hidden="@(Learner.Note == "")">@Learner.Note</p>
 <main id="main">
     @if (Learner.Ready) { @Body } else if (Learner.Note == "") { <p class="wait">Loading your cards…</p> }
 </main>
 
-@if (perDay is not null)
+@if (settings)
 {
     <Modal OnClose="Close">
-        <form @onsubmit="Save">
+        <form @onsubmit="Close">
             <h2>Settings</h2>
-            <label>New cards a day, per language<input type="number" min="0" max="@LearnerSettings.MaxNewCardsPerDay" required @bind="perDay" /></label>
-            <p class="err" role="status" style="margin:0">@problem</p>
-            <div class="row"><button class="go">Save</button><button type="button" @onclick="Close">Cancel</button></div>
+            <div>
+                <label class="chk"><input type="checkbox" checked="@(!Learner.HideSounds)" @onchange="e => Learner.SetHideSounds(e.Value is not true)" />Show pinyin and phonetics</label>
+                <p class="sub" style="margin:0;font-size:15px">When this is off, words appear in their own script only. You can still show one at a time, and still type answers in pinyin or phonetics.</p>
+            </div>
+            <div class="row"><button class="go">Done</button></div>
         </form>
     </Modal>
 }
@@ -39,10 +43,7 @@
 </div>
 
 @code {
-    int? perDay;
-    string? problem;
-
-    string Pressed(string choice) => Learner.Choice == choice ? "true" : "false";
+    bool settings;
 
     protected override Task OnInitializedAsync()
     {
@@ -52,14 +53,8 @@
     }
 
     void Redraw() => InvokeAsync(StateHasChanged);
-    void OpenSettings() => (perDay, problem) = (Learner.Settings.NewCardsPerDay, null);
-    void Close() => perDay = null;
-
-    async Task Save()
-    {
-        problem = await Learner.SaveSettingsAsync(new() { NewCardsPerDay = Math.Clamp(perDay ?? 0, 0, LearnerSettings.MaxNewCardsPerDay) });
-        if (problem is null) Close();
-    }
+    void OpenSettings() => settings = true;
+    void Close() => settings = false;
 
     void Moved(object? sender, LocationChangedEventArgs e) => Learner.ScrollToTop();
 

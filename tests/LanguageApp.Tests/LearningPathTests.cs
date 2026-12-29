@@ -60,4 +60,25 @@ public class LearningPathTests
         var both = LearningPath.Build(cards, ["bn", "zh"]).Modules[0];
         Assert.Equal((1, 2, 1), (both.Words.Count, both.Count, both.Started));
     }
+
+    [Fact]
+    public void Entries_are_grouped_in_order_with_ungrouped_ones_last()
+    {
+        Entry In(string section) => new([new Card { Section = section }]);
+        Assert.Equal([("Pets", 2), ("Farm", 1), ("", 1)], LearningPath.Sections([In("Pets"), In(""), In("Farm"), In("Pets")]).Select(g => (g.Name, g.Entries.Count)));
+    }
+
+    [Theory]
+    [InlineData("dog", "dog", "dog")]
+    [InlineData("to eat, to drink", "to eat, to drink", "to eat", "to drink")]
+    [InlineData("he, she", "he, she", "he", "she")]
+    [InlineData("brother", "brother", "older brother", "younger brother")]
+    [InlineData("hello", "hello (Muslim greeting)", "hello (Hindu greeting)", "hello")]
+    [InlineData("to the right / right side", "to the right", "right side")]
+    public void An_entry_has_one_short_heading(string title, params string[] english) =>
+        Assert.Equal(title, new Entry([.. english.Select(e => new Card { English = e })]).Title);
+
+    [Fact]
+    public void A_sentence_about_he_or_she_covers_he() =>
+        Assert.Equal("He/She eats fish", new Entry([.. new[] { "He/She eats fish", "He eats fish" }.Select(e => new Card { English = e, Kind = CardKind.Sentence })]).Title);
 }

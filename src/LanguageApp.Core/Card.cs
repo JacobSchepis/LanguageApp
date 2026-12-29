@@ -29,10 +29,13 @@ public sealed record Progress
 /// <summary>One word or sentence in one language, with its own progress. Cards that say the same thing share a <see cref="Meaning"/>.</summary>
 public sealed class Card
 {
+    /// <summary>The languages that can be learned: Bangla, Hindi and Mandarin.</summary>
+    public static readonly string[] Languages = ["bn", "hi", "zh"];
+
     public const int MaxText = 200, MaxExample = 1000, MaxMeaning = 60, MaxAccepted = 4000;
 
     public Guid Id { get; set; }
-    /// <summary>"bn" or "zh".</summary>
+    /// <summary>One of <see cref="Languages"/>.</summary>
     public string Language { get; set; } = "";
     /// <summary>What the card says, whichever language it says it in: "dog" links কুকুর and 狗. Empty when it stands alone.</summary>
     public string Meaning { get; set; } = "";
@@ -47,6 +50,8 @@ public sealed class Card
     public CardKind Kind { get; set; }
     /// <summary>The name of the module the card is in.</summary>
     public string Topic { get; set; } = "";
+    /// <summary>The group within the module, such as "Meat and fish". Empty for none.</summary>
+    public string Section { get; set; } = "";
     public string Word { get; set; } = "";
     public string Pronunciation { get; set; } = "";
     public string English { get; set; } = "";
@@ -63,7 +68,7 @@ public sealed class Card
 
 /// <summary>The parts of a card the learner can type. Meaning only counts for a new card.</summary>
 public sealed record CardText(string Language, string Topic, string Word, string Pronunciation, string English,
-    string Example = "", string ExampleEnglish = "", CardKind Kind = CardKind.Word, string Meaning = "");
+    string Example = "", string ExampleEnglish = "", CardKind Kind = CardKind.Word, string Meaning = "", string Section = "");
 
 public sealed record EditCard(CardText Text, int Version);
 
@@ -71,14 +76,3 @@ public sealed record SaveProgress(Progress Progress, int Version);
 
 /// <summary>An answer the learner says is right too.</summary>
 public sealed record AcceptAnswer(string Text, bool IsEnglish, int Version);
-
-public sealed class LearnerSettings
-{
-    public const int MaxNewCardsPerDay = 100;
-
-    public int Id { get; set; } = 1;
-    /// <summary>For each language separately.</summary>
-    public int NewCardsPerDay { get; set; } = 10;
-    /// <summary>Which edition of the starter cards this database has. Kept by the server.</summary>
-    public int ContentVersion { get; set; }
-}

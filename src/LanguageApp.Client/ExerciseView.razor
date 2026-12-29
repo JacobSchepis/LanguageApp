@@ -7,21 +7,24 @@
 
     @if (e.Kind == ExerciseKind.Listen)
     {
-        <button class="hear" @onclick="Hear">Play again</button>
+        <div class="row center" style="margin:0">
+            <button class="hear" @onclick="Hear">@(Demo ? "Play" : "Play again")</button>
+            @if (!Marked && !Demo) { <button class="mute" @onclick="OnCannotListen">I can't listen now</button> }
+        </div>
     }
     else if (e.Kind != ExerciseKind.Match)
     {
-        <div class="asked"><PhraseText Phrase="e.Prompt" HideSound="Learner.HideSounds" /></div>
-        @if (e.Prompt.Language != Direction.English && Learner.CanSay(e.Prompt.Language)) { <button @onclick="Hear">Listen</button> }
+        <div class="asked"><PhraseText Phrase="e.Prompt" CanPeek="Marked" /></div>
+        @if (e.Prompt.Language != Direction.English && (Marked || e.Kind != ExerciseKind.Read) && Learner.CanSay(e.Prompt.Language)) { <button @onclick="Hear">Listen</button> }
     }
 
-    @switch (e.Kind)
+    @switch (Form)
     {
         case ExerciseKind.Choose:
             <div class="options">
                 @foreach (var (i, o) in e.Options.Index())
                 {
-                    <button class="option @Shade(o)" data-key="@(i + 1)" disabled="@Marked" @onclick="() => Finish(o.Text)"><PhraseText Phrase="o" HideSound="Learner.HideSounds" /></button>
+                    <button class="option @Shade(o)" data-key="@(Demo ? null : i + 1)" disabled="@Marked" @onclick="() => Finish(o.Text)"><PhraseText Phrase="o" /></button>
                 }
             </div>
             break;
@@ -34,7 +37,7 @@
                         @foreach (var n in list)
                         {
                             <button class="option @(picked == (side, n) ? "on" : wrong.Contains((side, n)) ? "bad" : null)" aria-pressed="@(picked == (side, n) ? "true" : "false")" disabled="@matched.Contains(n)" @onclick="() => Pick(side, n)">
-                                <PhraseText Phrase="@(side == 0 ? e.Pairs[n].Left : e.Pairs[n].Right)" HideSound="Learner.HideSounds" />
+                                <PhraseText Phrase="@(side == 0 ? e.Pairs[n].Left : e.Pairs[n].Right)" />
                             </button>
                         }
                     </div>
@@ -52,16 +55,16 @@
             break;
 
         case ExerciseKind.Type:
-            <form id="answerform" @onsubmit="() => Finish(typed)">
-                <input @ref="input" @bind="typed" @bind:event="oninput" readonly="@Marked" lang="@Languages.Tag(e.Answer.Language)" maxlength="@Card.MaxText" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your answer" placeholder="@(e.Answer.Language switch { "bn" => "Bangla or romanised", "zh" => "Characters or pinyin", _ => "English" })" />
+            <form class="answerform" @onsubmit="() => Finish(typed)">
+                <input @ref="input" @bind="typed" @bind:event="oninput" readonly="@Marked" lang="@Languages.Tag(e.Answer.Language)" maxlength="@Card.MaxText" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your answer" placeholder="@(e.Kind == ExerciseKind.Read ? (e.Answer.Language == "zh" ? "Pinyin, tones optional" : "Phonetics") : Languages.Hint(e.Answer.Language))" />
             </form>
             break;
     }
 </div>
-@if (!Marked && e.Kind is ExerciseKind.Build or ExerciseKind.Listen or ExerciseKind.Type)
+@if (!Marked && Form is ExerciseKind.Build or ExerciseKind.Listen or ExerciseKind.Type)
 {
     <div class="row foot">
-        <button class="show" data-key="Enter" disabled="@(e.Kind == ExerciseKind.Type ? typed.Trim() == "" : placed.Count == 0)" @onclick="() => Finish(e.Kind == ExerciseKind.Type ? typed : Built)">Check</button>
+        <button class="show" data-key="@(Demo ? null : "Enter")" disabled="@(Form == ExerciseKind.Type ? typed.Trim() == "" : placed.Count == 0)" @onclick="() => Finish(Form == ExerciseKind.Type ? typed : Built)">Check</button>
         <button class="plain" @onclick="@(() => Finish(""))">I don't know</button>
     </div>
 }
@@ -71,6 +74,9 @@
     /// <summary>The answer has been marked, so it can no longer change.</summary>
     [Parameter] public bool Marked { get; set; }
     [Parameter] public EventCallback<(string Given, Mark Mark)> OnAnswer { get; set; }
+    [Parameter] public EventCallback OnCannotListen { get; set; }
+    /// <summary>One of several on a page, so it plays nothing by itself, takes no focus and has no keyboard shortcuts.</summary>
+    [Parameter] public bool Demo { get; set; }
     /// <summary>For Match: a pair is settled, and whether it was found without a mistake.</summary>
     [Parameter] public EventCallback<(Card Card, bool Right)> OnPair { get; set; }
 
@@ -82,9 +88,13 @@
     (int Side, int Index)? picked;
     ElementReference input;
 
+    /// <summary>How it is answered. Reading is chosen while the word is new, and typed after that.</summary>
+    ExerciseKind Form => Exercise.Kind != ExerciseKind.Read ? Exercise.Kind : Exercise.Options.Count > 0 ? ExerciseKind.Choose : ExerciseKind.Type;
+
     string Instruction => Exercise.Kind switch
     {
         ExerciseKind.Choose => $"Choose the {Languages.Name(Exercise.Direction.To)}",
+        ExerciseKind.Read => $"How is this read? {(Form == ExerciseKind.Choose ? "Choose" : "Type")} the {Languages.SoundName(Exercise.Direction.To)}",
         ExerciseKind.Match => "Match the pairs",
         ExerciseKind.Build => $"Build it in {Languages.Name(Exercise.Direction.To)}",
         ExerciseKind.Type => $"Type it in {Languages.Name(Exercise.Direction.To)}",
@@ -93,7 +103,7 @@
 
     string Built => string.Join(' ', placed.Select(n => Exercise.Tiles[n].Text));
 
-    RenderFragment TileFace(Tile t) => @<PhraseText Phrase="new(t.Text, t.Sound, Exercise.Answer.Language)" HideSound="Learner.HideSounds" />;
+    RenderFragment TileFace(Tile t) => @<PhraseText Phrase="new(t.Text, t.Sound, Exercise.Answer.Language)" />;
 
     string? Shade(Phrase o) => !Marked ? null : o.Text == Exercise.Answer.Text ? "good" : o.Text == given ? "bad" : null;
 
@@ -104,12 +114,12 @@
             lefts = [.. Enumerable.Range(0, Exercise.Pairs.Count).Shuffle()];
             rights = [.. Enumerable.Range(0, Exercise.Pairs.Count).Shuffle()];
         }
-        if (Exercise.Kind == ExerciseKind.Listen) Hear();
+        if (Exercise.Kind == ExerciseKind.Listen && !Demo) Hear();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && Exercise.Kind == ExerciseKind.Type) await input.FocusAsync();
+        if (firstRender && !Demo && Form == ExerciseKind.Type) await input.FocusAsync();
     }
 
     void Hear() => Learner.Speak(Exercise.Prompt.Text, Exercise.Prompt.Language);

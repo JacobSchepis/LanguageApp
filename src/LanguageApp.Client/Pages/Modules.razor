@@ -10,7 +10,7 @@
 }
 <div class="sheetlike pathpage">
     <h2>@Learner.ChoiceName</h2>
-    <p class="sub">A suggested order, the same for both languages. Every module is open, so go wherever you like.</p>
+    <p class="sub">A suggested order, the same for every language. Every module is open, so go wherever you like.</p>
     @if (path.Next is { } next) { <p><a class="btn go" href="@Address(next)">@(next.Started > 0 ? "Continue" : "Start"): @next.Name</a></p> }
 
     <ol class="path">

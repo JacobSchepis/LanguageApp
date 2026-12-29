@@ -5,19 +5,16 @@ using Microsoft.JSInterop;
 
 namespace LanguageApp.Client;
 
-public enum StudyMode { Recognise, Recall, Listen, Type }
-
 /// <summary>
-/// Everything the pages share: the cards, the settings and the current language.
-/// Answers are applied here at once and saved in the background, so studying never waits for the network.
+/// Everything the pages share: the cards, the preferences and the current languages.
+/// Answers are applied here at once and saved in the background, so a lesson never waits for the network.
 /// </summary>
 public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) : IDisposable
 {
-    record Prefs(string? Language, StudyMode Mode, string[]? SkippedDirections = null, bool HideSounds = false);
+    record Prefs(string? Language, string[]? SkippedDirections = null, bool HideSounds = false, DateTime? ListenAgainUtc = null);
 
     readonly HashSet<Guid> unsaved = [];
     HashSet<string> skipped = [];
-    readonly Dictionary<(string, DateOnly), int> extra = [];
     IJSInProcessObjectReference? browser;
     DotNetObjectReference<Learner>? self;
     bool saving, refreshing;
@@ -26,21 +23,19 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
     public event Action? Changed;
 
     public bool Ready { get; private set; }
-    /// <summary>"bn", "zh" or "both".</summary>
-    public string Choice { get; private set; } = "bn";
-    public StudyMode Mode { get; private set; }
+    /// <summary>The languages being learned right now, at least one, in a steady order.</summary>
+    public string[] Chosen { get; private set; } = ["bn"];
+    /// <summary>The same as one text, such as "bn,zh", to notice when it changes.</summary>
+    public string Choice => string.Join(',', Chosen);
     public string Note { get; private set; } = "";
     public List<Card> Cards { get; private set; } = [];
-    public LearnerSettings Settings { get; private set; } = new();
 
-    public bool Mixed => Choice == Languages.Both;
-    /// <summary>The languages being learned right now: one, or both.</summary>
-    public string[] Chosen => Mixed ? Languages.All : [Choice];
-    public string ChoiceName => Languages.Name(Choice);
+    public bool Mixed => Chosen.Length > 1;
+    public string ChoiceName => Languages.Names(Chosen);
     public bool CanSay(string language) => browser?.Invoke<bool>("canSay", language) ?? false;
     public DateTime NowUtc => time.GetUtcNow().UtcDateTime;
     public DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-    public IEnumerable<Card> InChoice => StudyQueue.InOrder(Cards.Where(c => Chosen.Contains(c.Language)));
+    public IEnumerable<Card> InChoice => Cards.Where(c => Chosen.Contains(c.Language));
     public LearningPath Path => LearningPath.Build(Cards, Chosen);
     public IEnumerable<string> Topics => Path.Modules.Select(m => m.Name);
 
@@ -52,15 +47,16 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
             self = DotNetObjectReference.Create(this);
             browser.InvokeVoid("start", self);
             var prefs = browser.Invoke<Prefs>("load");
-            if (prefs.Language is Languages.Both || Languages.All.Contains(prefs.Language)) Choice = prefs.Language!;
-            if (Enum.IsDefined(prefs.Mode)) Mode = prefs.Mode;
+            var saved = prefs.Language == "both" ? ["bn", "zh"] : (prefs.Language ?? "").Split(',');     // "both" is from before there was Hindi
+            if (Languages.All.Intersect(saved).ToArray() is { Length: > 0 } chosen) Chosen = chosen;
             skipped = [.. prefs.SkippedDirections ?? []];
             HideSounds = prefs.HideSounds;
-            browser.InvokeVoid("setLanguage", Choice);
+            listenAgainUtc = prefs.ListenAgainUtc;
+            EndPauseIfOver();
+            ShowColours();
         }
         try
         {
-            Settings = (await http.GetFromJsonAsync<LearnerSettings>("api/settings"))!;
             await LoadCardsAsync();
             Ready = true;
             Say("");
@@ -68,27 +64,53 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
         catch (Exception e) when (Offline(e)) { Say("Could not load your cards. Check your connection, then reload."); }
     }
 
-    public void Choose(string choice)
+    /// <summary>Each language has its own colours, and a mix has another.</summary>
+    void ShowColours() => browser?.InvokeVoid("setLanguage", Mixed ? "mixed" : Chosen[0]);
+
+    /// <summary>Adds a language or leaves it out. The last one stays.</summary>
+    public void Toggle(string language)
     {
-        Choice = choice;
-        browser?.InvokeVoid("setLanguage", choice);
+        if (Choice == language) { Say("Pick another language first, then turn this one off.", 4); return; }
+        Chosen = [.. Languages.All.Where(l => Chosen.Contains(l) != (l == language))];
+        ShowColours();
         Remember();
         Changed?.Invoke();
     }
 
-    public void SetMode(StudyMode mode) { Mode = mode; Remember(); }
-    void Remember() => browser?.InvokeVoid("save", new Prefs(Choice, Mode, [.. skipped], HideSounds));
+    void Remember() => browser?.InvokeVoid("save", new Prefs(Choice, [.. skipped], HideSounds, listenAgainUtc));
 
     public void ScrollToTop() => browser?.InvokeVoid("scrollToTop");
 
     public void Speak(Card card) => Speak(card.Word, card.Language);
     public void Speak(string text, string language) => browser?.InvokeVoid("speak", text, language);
 
+    // Pausing the listening exercises, for when the learner cannot have sound on
+
+    const int PauseMinutes = 15;
+    DateTime? listenAgainUtc;
+
+    public bool ListeningPaused => listenAgainUtc is not null;
+    /// <summary>When listening comes back, in the learner's own time.</summary>
+    public string ListenAgainAt => listenAgainUtc is { } t ? TimeZoneInfo.ConvertTimeFromUtc(t, time.LocalTimeZone).ToString("t") : "";
+
+    public void PauseListening()
+    {
+        listenAgainUtc = NowUtc.AddMinutes(PauseMinutes);
+        browser?.InvokeVoid("hush");
+        Remember();
+        Say($"No listening exercises until {ListenAgainAt}.", 5);
+    }
+
+    public void ResumeListening() { listenAgainUtc = null; Remember(); Changed?.Invoke(); }
+
+    /// <summary>Checked when a lesson is planned, so that a pause running out never changes one under way.</summary>
+    void EndPauseIfOver() { if (listenAgainUtc <= NowUtc) listenAgainUtc = null; }
+
     // Lessons
 
-    /// <summary>Leave out the romanisation in lessons.</summary>
+    /// <summary>Leave out pinyin and phonetics wherever the word itself is shown.</summary>
     public bool HideSounds { get; private set; }
-    public void SetHideSounds(bool hide) { HideSounds = hide; Remember(); }
+    public void SetHideSounds(bool hide) { HideSounds = hide; Remember(); Changed?.Invoke(); }
 
     public bool Practises(Direction d) => !skipped.Contains(d.Key);
     public void SetPractises(Direction d, bool practise)
@@ -97,8 +119,14 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
         Remember();
     }
 
-    public Lesson PlanLesson(string module) =>
-        LessonPlan.Build(Cards, module, Chosen, Direction.Among(Chosen).Where(Practises), CanSay, NowUtc, Today, Random.Shared);
+    /// <summary>Words and sentences started earlier that should come back now.</summary>
+    public int DueCount => InChoice.Count(c => Scheduler.IsDue(c.Progress, NowUtc, Today));
+
+    public Lesson PlanLesson(LessonScope scope)
+    {
+        EndPauseIfOver();
+        return LessonPlan.Build(Cards, scope, Chosen, Direction.Among(Chosen).Where(Practises), l => !ListeningPaused && CanSay(l), NowUtc, Today, Random.Shared);
+    }
 
     /// <summary>Saves an answer the learner says is right too.</summary>
     public async Task<string?> AcceptAsync(Guid id, string text, bool isEnglish)
@@ -127,21 +155,9 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
         _ => "Reviewing"
     };
 
-    // Studying
+    // Progress
 
     public Card? Find(Guid id) => Cards.Find(c => c.Id == id);
-
-    public StudyQueue Queue(string module) =>
-        StudyQueue.Build(Cards, Chosen, module, l => Settings.NewCardsPerDay + extra.GetValueOrDefault((l, Today)), NowUtc, Today);
-
-    /// <summary>How to ask a card. A brand-new word is always shown first, and listening needs a voice.</summary>
-    public StudyMode ModeFor(Card card, bool showNew) =>
-        showNew && card.Progress.Repetitions == 0 || Mode == StudyMode.Listen && !CanSay(card.Language) ? StudyMode.Recognise : Mode;
-
-    public void LearnMoreToday(int cards)
-    {
-        foreach (var l in Chosen) extra[(l, Today)] = extra.GetValueOrDefault((l, Today)) + cards;
-    }
 
     public void SetProgress(Card card, Progress progress)
     {
@@ -190,18 +206,11 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
         saving = false;
     }
 
-    // Cards and settings. Each returns what went wrong, or null.
+    // Cards. Each returns what went wrong, or null.
 
     public Task<string?> AddAsync(List<CardText> texts) => TryAsync(() => http.PostAsJsonAsync("api/cards", texts));
     public Task<string?> EditAsync(Card card, CardText text) => TryAsync(() => http.PutAsJsonAsync($"api/cards/{card.Id}", new EditCard(text, card.Version)));
     public Task<string?> DeleteAsync(Card card) => TryAsync(() => http.DeleteAsync($"api/cards/{card.Id}"));
-
-    public async Task<string?> SaveSettingsAsync(LearnerSettings settings)
-    {
-        var problem = await TryAsync(() => http.PutAsJsonAsync("api/settings", settings));
-        if (problem is null) { Settings = settings; Changed?.Invoke(); }
-        return problem;
-    }
 
     async Task<string?> TryAsync(Func<Task<HttpResponseMessage>> send)
     {

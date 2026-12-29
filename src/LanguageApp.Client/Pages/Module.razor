@@ -2,28 +2,100 @@
 @implements IDisposable
 @inject Learner Learner
 
-<PageTitle>@Name</PageTitle>
+<PageTitle>@(InGroup ? Title : Name)</PageTitle>
 
-@{ var module = Learner.Path.Modules.FirstOrDefault(m => m.Name == Name); }
+@{
+    var module = Learner.Path.Modules.FirstOrDefault(m => m.Name == Name);
+    var groups = module is null ? [] : Groups(module);
+    var at = groups.FindIndex(g => g.Is(Group, Kind));
+    var shown = InGroup ? at < 0 ? [] : groups[at].Entries : module is null ? [] : [.. module.Words, .. module.Sentences];
+}
 <div class="sheetlike">
-    <p style="margin:0 0 8px"><a href="">All modules</a></p>
-    <h2>@Name</h2>
-    @if (module is null)
+    @if (InGroup) { <p style="margin:0 0 8px"><a href="@Address()">Back to @Name</a></p> }
+    else { <p style="margin:0 0 8px"><a href="">All modules</a></p> }
+    <h2>@(InGroup ? Title : Name)</h2>
+
+    @if (shown.Count == 0)
     {
         <p class="sub">There is nothing here in @Learner.ChoiceName.</p>
     }
+    else if (InGroup)
+    {
+        <div class="row" style="margin:12px 0 20px"><a class="btn go" href="@Address("lesson", groups[at])">Practise this group</a></div>
+        <VocabList Entries="shown" Long="@(Kind == "sentences")" Headings="false" />
+        @Known(shown)
+        @if (at + 1 < groups.Count) { <p style="margin:26px 0 0"><a class="btn" href="@Address("module", groups[at + 1])">Next: @groups[at + 1].Name</a></p> }
+    }
     else
     {
-        <p class="sub">A lesson mixes choosing, matching, building and typing, and moves you along the path. Flashcards bring each word back just before you would forget it. Review is quick practice that changes nothing.</p>
+        <p class="sub">A lesson mixes choosing, matching, building and typing, a few new words at a time. To work on just some of the words, open a group.</p>
         <div class="row">
             <a class="btn go" href="@($"lesson?module={Escaped}")">Start a lesson</a>
-            <a class="btn" href="@($"study?module={Escaped}")">Flashcards</a>
-            @if (module.Words.Count > 0 && module.Sentences.Count > 0) { <a class="btn" href="@($"review?module={Escaped}")">Review everything</a> }
             <a class="btn" href="@($"cards?module={Escaped}")">Add or edit</a>
         </div>
-        @Section("Words", "words", module.Words)
-        @Section("Phrases and sentences", "sentences", module.Sentences)
+        <ul class="groups">
+            @foreach (var g in groups)
+            {
+                <li @key="g.Name">
+                    <a href="@Address("module", g)">
+                        <b>@g.Name</b>
+                        @foreach (var l in Learner.Chosen) { <span lang="@Languages.Tag(l)">@Preview(g, l)</span> }
+                        <small>@Status(g)</small>
+                    </a>
+                </li>
+            }
+        </ul>
+        @Known(shown)
+    }
+</div>
 
+@code {
+    [SupplyParameterFromQuery] public string Name { get; set; } = "";
+    /// <summary>The group of words to open, or nothing for the module's cards.</summary>
+    [SupplyParameterFromQuery] public string? Group { get; set; }
+    /// <summary>"sentences", or "other" for the words without a group.</summary>
+    [SupplyParameterFromQuery] public string? Kind { get; set; }
+
+    record WordGroup(string Name, string? Section, string? Kind, IReadOnlyList<Entry> Entries)
+    {
+        public bool Is(string? section, string? kind) => Section == section && Kind == kind;
+    }
+
+    string choice = "";
+    (string, string?, string?) place;
+    List<(Guid Id, Progress Was)> marked = [];
+
+    string Escaped => Uri.EscapeDataString(Name);
+    bool InGroup => Group is not null || Kind is not null;
+    string Title => Group ?? (Kind == "sentences" ? "Phrases and sentences" : "Other words");
+
+    string Address() => $"module?name={Escaped}";
+    string Address(string page, WordGroup g) =>
+        $"{page}?{(page == "module" ? "name" : "module")}={Escaped}{(g.Section is { } s ? $"&group={Uri.EscapeDataString(s)}" : $"&kind={g.Kind}")}";
+
+    static List<WordGroup> Groups(LanguageApp.Core.Module module)
+    {
+        List<WordGroup> groups = [.. LearningPath.Sections(module.Words).Select(g => g.Name == "" ? new WordGroup("Other words", null, "other", g.Entries) : new(g.Name, g.Name, null, g.Entries))];
+        if (module.Sentences.Count > 0) groups.Add(new("Phrases and sentences", null, "sentences", module.Sentences));
+        return groups;
+    }
+
+    static string Preview(WordGroup g, string language)
+    {
+        var words = g.Entries.SelectMany(e => e.Cards).Where(c => c.Language == language).Select(c => c.Word).ToList();
+        var most = g.Kind == "sentences" ? 2 : 5;
+        return string.Join(" · ", words.Take(most)) + (words.Count > most ? " …" : "");
+    }
+
+    static string Status(WordGroup g)
+    {
+        var cards = g.Entries.SelectMany(e => e.Cards).ToList();
+        var started = cards.Count(c => c.Progress.State != CardState.New);
+        var thing = g.Kind == "sentences" ? "sentence" : "word";
+        return started == 0 ? $"{g.Entries.Count} {thing}{(g.Entries.Count == 1 ? "" : "s")}" : started == cards.Count ? "All studied" : $"{started} of {cards.Count} studied";
+    }
+
+    RenderFragment Known(IReadOnlyList<Entry> entries) => @<text>
         <h3>Know this already?</h3>
         @if (marked.Count > 0)
         {
@@ -32,55 +104,12 @@
         <div class="row">
             @foreach (var l in Learner.Chosen)
             {
-                var fresh = module.Cards.Where(c => c.Language == l && c.Progress.State == CardState.New).ToList();
+                var fresh = entries.SelectMany(e => e.Cards).Where(c => c.Language == l && c.Progress.State == CardState.New).ToList();
                 @if (fresh.Count > 0) { <button @onclick="() => Mark(fresh)">I know the @Languages.Name(l) (@fresh.Count new)</button> }
                 else { <span class="sub" style="margin:0">All the @Languages.Name(l) is started.</span> }
             }
         </div>
-    }
-</div>
-
-@code {
-    [SupplyParameterFromQuery] public string Name { get; set; } = "";
-    string choice = "";
-    List<(Guid Id, Progress Was)> marked = [];
-
-    string Escaped => Uri.EscapeDataString(Name);
-
-    RenderFragment Section(string title, string kind, IReadOnlyList<Entry> entries) => @<text>
-        @if (entries.Count > 0)
-        {
-            <div class="row listhead"><h3>@title</h3><a class="btn go" href="@($"review?module={Escaped}&kind={kind}")">Review @kind</a></div>
-            <ul class="entries @(kind == "sentences" ? "long" : null)">
-                @foreach (var e in entries)
-                {
-                    <li @key="e.Cards[0].Id" class="entry @(Learner.Mixed ? "two" : "one")">
-                        @if (Learner.Mixed) { <div class="en">@Shared(e)</div> }
-                        @foreach (var l in Learner.Chosen)
-                        {
-                            <div>
-                                @foreach (var c in e.Cards.Where(c => c.Language == l))
-                                {
-                                    <div class="word">
-                                        <span class="w" lang="@Languages.Tag(l)">@c.Word</span>
-                                        <small>@c.Pronunciation</small>
-                                        @if (Learner.Mixed && e.English.Count() > 1) { <small>@c.English</small> }
-                                        @if (!Learner.Mixed && e.Cards.Count > 1) { <small>@c.English</small> }
-                                        <small>@Learner.Status(c)</small>
-                                        @if (Learner.CanSay(l)) { <button class="say" aria-label="Listen to @c.English" @onclick="() => Learner.Speak(c)">Listen</button> }
-                                    </div>
-                                }
-                            </div>
-                        }
-                        @if (!Learner.Mixed) { <div class="en">@Shared(e)</div> }
-                        @if (e.Note != "") { <p class="diff">@e.Note</p> }
-                    </li>
-                }
-            </ul>
-        }
     </text>;
-
-    static string Shared(Entry e) => string.Join(" / ", e.English);
 
     void Mark(List<Card> cards)
     {
@@ -99,6 +128,11 @@
     {
         choice = Learner.Choice;
         Learner.Changed += Update;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (place != (Name, Group, Kind)) (place, marked) = ((Name, Group, Kind), []);     // the undo belongs to the page it was shown on
     }
 
     void Update()

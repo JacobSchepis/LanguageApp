@@ -8,14 +8,15 @@ namespace LanguageApp.Data;
 public static class Starter
 {
     /// <summary>Raise this when starter-cards.json gains cards or moves them, and give new cards "since" with the new number.</summary>
-    const int Edition = 4;
+    const int Edition = 7;
 
     /// <summary>One meaning, with its cards in every language.</summary>
-    record StarterMeaning(string Id, string Module, CardKind Kind, string English, StarterCard[] Cards, string Note = "", string[]? Also = null, bool Apart = false);
+    record StarterMeaning(string Id, string Module, CardKind Kind, string English, StarterCard[] Cards, string Note = "", string[]? Also = null, bool Apart = false, string Section = "");
 
     /// <param name="English">Only when it differs from the meaning's, as "older brother" does from "brother".</param>
     /// <param name="Was">The English of earlier editions, if it was changed.</param>
-    record StarterCard(string Language, string Word, string Pronunciation, string? English = null, string? Was = null, int Since = 1, string[]? Also = null);
+    /// <param name="Note">In place of the meaning's note, which is about Bangla and Mandarin.</param>
+    record StarterCard(string Language, string Word, string Pronunciation, string? English = null, string? Was = null, int Since = 1, string[]? Also = null, string? Note = null);
 
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -39,7 +40,7 @@ public static class Starter
             var known = present[(s.Language, s.Word)].FirstOrDefault();
             if (known is not null)
             {
-                (known.Topic, known.Kind, known.Position, known.Meaning, known.Note) = (m.Module, m.Kind, position, m.Id, m.Note);
+                (known.Topic, known.Section, known.Kind, known.Position, known.Meaning, known.Note) = (m.Module, m.Section, m.Kind, position, m.Id, s.Note ?? m.Note);
                 if (known.English == s.Was) known.English = s.English ?? m.English;     // otherwise the learner reworded it
                 (known.Accepted, known.AcceptedEnglish, known.Apart) = (Join(known.Accepted, s.Also), Join(known.AcceptedEnglish, m.Also), m.Apart);
                 known.Version++;
@@ -48,7 +49,7 @@ public static class Starter
                 db.Cards.Add(new()
                 {
                     Id = Guid.CreateVersion7(),
-                    Language = s.Language, Topic = m.Module, Kind = m.Kind, Meaning = m.Id, Note = m.Note,
+                    Language = s.Language, Topic = m.Module, Section = m.Section, Kind = m.Kind, Meaning = m.Id, Note = s.Note ?? m.Note,
                     Accepted = Join("", s.Also), AcceptedEnglish = Join("", m.Also), Apart = m.Apart,
                     Word = s.Word, Pronunciation = s.Pronunciation, English = s.English ?? m.English,
                     IsStarter = true, Position = position, AddedUtc = added

@@ -10,7 +10,7 @@ public class LessonTests
     static readonly DateOnly Today = new(2026, 3, 10);
     static readonly string[] Both = ["bn", "zh"];
 
-    record SourceMeaning(string Id, string Module, CardKind Kind, string English, SourceCard[] Cards, string[]? Also = null, bool Apart = false);
+    record SourceMeaning(string Id, string Module, CardKind Kind, string English, SourceCard[] Cards, string[]? Also = null, bool Apart = false, string Section = "");
     record SourceCard(string Language, string Word, string Pronunciation, string? English = null, string[]? Also = null);
 
     /// <summary>The real starter content, because that is what lessons have to cope with.</summary>
@@ -20,13 +20,16 @@ public class LessonTests
         var meanings = JsonSerializer.Deserialize<SourceMeaning[]>(file, new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } })!;
         return [.. meanings.SelectMany(m => m.Cards.Select(c => new Card
         {
-            Id = Guid.NewGuid(), Language = c.Language, Topic = m.Module, Kind = m.Kind, Meaning = m.Id, Word = c.Word, Pronunciation = c.Pronunciation, English = c.English ?? m.English,
+            Id = Guid.NewGuid(), Language = c.Language, Topic = m.Module, Section = m.Section, Kind = m.Kind, Meaning = m.Id, Word = c.Word, Pronunciation = c.Pronunciation, English = c.English ?? m.English,
             Accepted = string.Join('\n', c.Also ?? []), AcceptedEnglish = string.Join('\n', m.Also ?? []), Apart = m.Apart, IsStarter = true
         })).Select((c, i) => { c.Position = i; return c; })];
     }
 
     static Lesson Plan(List<Card> cards, string module, string[]? languages = null, Direction[]? directions = null, bool voice = true, int seed = 1) =>
-        LessonPlan.Build(cards, module, languages ?? Both, directions ?? [.. Direction.Among(languages ?? Both)], _ => voice, Now, Today, new Random(seed));
+        Plan(cards, new LessonScope(module), languages, directions, voice, seed);
+
+    static Lesson Plan(List<Card> cards, LessonScope scope, string[]? languages = null, Direction[]? directions = null, bool voice = true, int seed = 1) =>
+        LessonPlan.Build(cards, scope, languages ?? Both, directions ?? [.. Direction.Among(languages ?? Both)], _ => voice, Now, Today, new Random(seed));
 
     static List<Exercise> Exercises(Lesson lesson)
     {
@@ -66,6 +69,16 @@ public class LessonTests
         }
     }
 
+    [Fact]
+    public void Every_starter_word_is_in_a_small_group_and_groups_are_not_split()
+    {
+        foreach (var module in LearningPath.Build(Content(), Both).Modules)
+        {
+            Assert.All(LearningPath.Sections(module.Words), g => { Assert.NotEqual("", g.Name); Assert.InRange(g.Entries.Count, 2, 5); });
+            Assert.Equal(LearningPath.Sections(module.Words).SelectMany(g => g.Entries), module.Words);
+        }
+    }
+
     // Marking
 
     static Mark English(string given, string english, CardKind kind = CardKind.Sentence) =>
@@ -100,11 +113,62 @@ public class LessonTests
         Assert.Equal(mark, new Marking("bn", [.. Marking.WaysToWrite(card)]).Check(given));
     }
 
+    [Theory]
+    [InlineData("मैं चाय पीता हूँ", "मैं चाय पीता हूं", Mark.Right)]     // two ways to write the nasal sign
+    [InlineData("मैं चाय पीता हूँ", "मैं चाय पीती हूँ", Mark.Right)]     // said by a woman
+    [InlineData("मैं चाय पीता हूँ", "main chai pita hun", Mark.Right)]
+    [InlineData("मैं चाय पीता हूँ", "main chaay peeti hoon", Mark.Right)]
+    [InlineData("वह मछली खाता है", "woh machhli khata hai", Mark.Right)]
+    [InlineData("वह मछली खाता है", "वह मछली खाते है", Mark.Wrong)]
+    [InlineData("हिन्दी", "हिंदी", Mark.Right)]
+    [InlineData("बाज़ार", "बाजार", Mark.Right)]
+    [InlineData("आप", "aap", Mark.Right)]
+    [InlineData("नहीं", "nahi", Mark.Right)]
+    [InlineData("अच्छा", "accha", Mark.Right)]
+    [InlineData("लड़का", "ladka", Mark.Right)]
+    [InlineData("लड़का", "larki", Mark.Wrong)]     // a girl, not a slip
+    [InlineData("अभ्यास करना", "abhyaas krna", Mark.Wrong)]
+    [InlineData("परिवार", "parivaar", Mark.Right)]
+    [InlineData("परिवार", "parvar", Mark.Slip)]
+    public void Hindi_by_script_or_any_common_spelling(string word, string given, Mark mark)
+    {
+        var card = Content().Single(c => c.Word == word);
+        Assert.Equal(mark, new Marking("hi", [.. Marking.WaysToWrite(card)]).Check(given));
+    }
+
     [Fact]
     public void Gender_is_ignored_only_when_the_question_leaves_it_open()
     {
         Assert.Equal(Mark.Right, new Marking("zh", ["他吃鱼"], AnyGender: true).Check("她吃鱼"));
         Assert.Equal(Mark.Wrong, new Marking("zh", ["他吃鱼"]).Check("她吃鱼"));
+    }
+
+    [Theory]
+    [InlineData("zh", "nǚ'ér", "nü er", Mark.Right)]
+    [InlineData("zh", "mǐfàn", "mifan", Mark.Right)]
+    [InlineData("zh", "mǐfàn", "米饭", Mark.Wrong)]     // that is the question, not its reading
+    [InlineData("zh", "péngyou", "pengyuo", Mark.Wrong)]     // no slips: the sound is what is asked
+    [InlineData("bn", "mangsho", "mangso", Mark.Right)]
+    [InlineData("bn", "chhagol", "chagol", Mark.Right)]
+    [InlineData("bn", "jaoa", "jawa", Mark.Right)]
+    [InlineData("bn", "biral", "beeral", Mark.Right)]
+    [InlineData("bn", "biral", "kukur", Mark.Wrong)]
+    [InlineData("hi", "voh", "woh", Mark.Right)]
+    [InlineData("hi", "laṛkā", "larkee", Mark.Wrong)]
+    public void Readings_go_by_sound(string language, string sound, string given, Mark mark) =>
+        Assert.Equal(mark, new Marking(language, [sound], Reading: true).Check(given));
+
+    [Fact]
+    public void Reading_is_chosen_while_new_and_typed_afterwards()
+    {
+        var cards = Content();
+        List<Exercise> Reads(params string[] languages) => [.. Exercises(Plan(cards, "Food", languages)).Where(e => e.Kind == ExerciseKind.Read)];
+        Assert.Equal([4, 4], Reads("zh").Select(e => e.Options.Count));
+        Assert.Equal(["bn", "zh"], Reads("bn", "zh").Select(e => e.Tests.Language).Order());
+        foreach (var c in cards) c.Progress = Scheduler.AlreadyKnown(Today);
+        Assert.Equal([0, 0], Reads("zh").Select(e => e.Options.Count));
+        foreach (var c in cards) c.Pronunciation = "";
+        Assert.Empty(Reads("zh"));     // the learner's own words may have none
     }
 
     // Plans
@@ -115,11 +179,11 @@ public class LessonTests
         var cards = Content();
         HashSet<(ExerciseKind, string)> seen = [];
         foreach (var module in cards.Select(c => c.Topic).Distinct())
-            foreach (var languages in new string[][] { ["bn"], ["zh"], Both })
+            foreach (var languages in new string[][] { ["bn"], ["hi"], ["zh"], Both, ["bn", "hi"], Card.Languages })
                 for (var seed = 0; seed < 5; seed++)
                 {
                     var exercises = Exercises(Plan(cards, module, languages, seed: seed));
-                    Assert.InRange(exercises.Count, 9, 20);
+                    Assert.InRange(exercises.Count, 9, 22);
                     foreach (var e in exercises)
                     {
                         seen.Add((e.Kind, e.Direction.Key));
@@ -133,7 +197,8 @@ public class LessonTests
                             continue;
                         }
                         Assert.Equal(Mark.Right, e.Marking.Check(e.Answer.Text));
-                        if (e.Kind == ExerciseKind.Choose)
+                        if (e.Kind == ExerciseKind.Read) Assert.Equal("", e.Prompt.Sound);     // it would give the answer away
+                        if (e.Kind is ExerciseKind.Choose or ExerciseKind.Read)
                         {
                             Assert.Equal(4, e.Options.Count);
                             Assert.Single(e.Options, o => e.Marking.Check(o.Text) != Mark.Wrong);
@@ -146,10 +211,26 @@ public class LessonTests
                         }
                     }
                 }
-        foreach (var d in Direction.Among(Both))
+        foreach (var d in Direction.Among(Card.Languages))
             foreach (var kind in new[] { ExerciseKind.Choose, ExerciseKind.Match, ExerciseKind.Build, ExerciseKind.Type })
                 Assert.Contains((kind, d.Key), seen);
         Assert.Contains((ExerciseKind.Listen, "zh-zh"), seen);
+        Assert.Contains((ExerciseKind.Read, "zh-zh"), seen);
+        Assert.Contains((ExerciseKind.Read, "bn-bn"), seen);
+        Assert.Contains((ExerciseKind.Read, "hi-hi"), seen);
+    }
+
+    [Fact]
+    public void There_is_an_example_of_every_kind_in_every_language()
+    {
+        var cards = Content();
+        foreach (var languages in new string[][] { ["bn"], ["hi"], ["zh"], Both, ["bn", "hi"], Card.Languages })
+            foreach (var kind in Enum.GetValues<ExerciseKind>())
+                for (var seed = 0; seed < 10; seed++)
+                    Assert.Equal(kind, LessonPlan.Example(kind, cards, languages, new Random(seed))?.Kind);
+        Assert.Equal(4, LessonPlan.Example(ExerciseKind.Read, cards, Both, new Random(1), choices: true)!.Options.Count);
+        Assert.Empty(LessonPlan.Example(ExerciseKind.Read, cards, Both, new Random(1))!.Options);
+        Assert.Null(LessonPlan.Example(ExerciseKind.Match, [], Both, new Random(1)));
     }
 
     [Fact]
@@ -157,7 +238,7 @@ public class LessonTests
     {
         var exercises = Exercises(Plan(Content(), "Food", directions: [new("bn", "zh")], voice: false));
         Assert.NotEmpty(exercises);
-        Assert.All(exercises, e => Assert.Equal(("bn-zh", "zh"), (e.Direction.Key, e.Tests.Language)));
+        Assert.All(exercises.Where(e => e.Kind != ExerciseKind.Read), e => Assert.Equal(("bn-zh", "zh"), (e.Direction.Key, e.Tests.Language)));
         Assert.Empty(Exercises(Plan(Content(), "Food", directions: [])));
         Assert.Empty(Exercises(Plan(Content(), "Nowhere")));
     }
@@ -167,15 +248,16 @@ public class LessonTests
     {
         var cards = Content();
         for (var seed = 0; seed < 20; seed++)
-            Assert.All(Exercises(Plan(cards, "At the market", directions: [new("bn", "zh"), new("zh", "bn")], voice: false, seed: seed)), e => Assert.False(e.Tests.Apart));
+            Assert.All(Exercises(Plan(cards, "At the market", directions: [new("bn", "zh"), new("zh", "bn")], voice: false, seed: seed)), e => Assert.False(e.Tests.Apart && e.Kind != ExerciseKind.Read));
     }
 
     [Fact]
     public void Translations_accept_what_the_question_leaves_open_and_no_more()
     {
         var cards = Content();
+        foreach (var c in cards) c.Progress = Scheduler.AlreadyKnown(Today);     // so that lessons draw on every word, not only the first
         List<Exercise> Asked(string module, string prompt) => [.. Enumerable.Range(0, 60).SelectMany(seed => Exercises(Plan(cards, module, directions: [new("bn", "zh")], voice: false, seed: seed)))
-            .Where(e => e.Kind != ExerciseKind.Match && e.Prompt.Text == prompt)];
+            .Where(e => e.Kind is not (ExerciseKind.Match or ExerciseKind.Read) && e.Prompt.Text == prompt)];
         Assert.All(Asked("Family", "ভাই"), e => Assert.Equal((Mark.Right, Mark.Right, Mark.Wrong), (e.Marking.Check("哥哥"), e.Marking.Check("弟弟"), e.Marking.Check("姐姐"))));
         Assert.NotEmpty(Asked("Family", "ভাই"));
         Assert.All(Asked("Greetings", "তুমি"), e => Assert.Equal((Mark.Right, Mark.Wrong), (e.Marking.Check("你"), e.Marking.Check("您"))));
@@ -183,11 +265,50 @@ public class LessonTests
     }
 
     [Fact]
+    public void A_lesson_can_keep_to_one_group()
+    {
+        var cards = Content();
+        foreach (var group in LearningPath.Build(cards, Card.Languages).Modules.SelectMany(m => LearningPath.Sections(m.Words).Select(g => (Module: m.Name, g.Name))))
+            foreach (var languages in new string[][] { ["hi"], Both })
+            {
+                var exercises = Exercises(Plan(cards, new LessonScope(group.Module, group.Name), languages));
+                Assert.InRange(exercises.Count, 6, 20);
+                Assert.All(exercises.SelectMany(e => e.Pairs.Select(p => p.Tests).Append(e.Tests)), c => Assert.Equal((group.Module, group.Name), (c.Topic, c.Section)));
+            }
+        foreach (var module in cards.Select(c => c.Topic).Distinct())
+        {
+            var exercises = Exercises(Plan(cards, new LessonScope(module, SentencesOnly: true), ["zh"]));
+            Assert.InRange(exercises.Count, 4, 12);
+            Assert.All(exercises, e => Assert.Equal((module, CardKind.Sentence), (e.Tests.Topic, e.Tests.Kind)));
+        }
+    }
+
+    [Fact]
+    public void Practice_brings_back_what_is_due_from_any_module_and_nothing_new()
+    {
+        var cards = Content();
+        Assert.Empty(Exercises(Plan(cards, LessonScope.Practice)));
+        Progress Known(int due) => Scheduler.AlreadyKnown(Today) with { DueOn = Today.AddDays(due) };
+        foreach (var c in cards.Where(c => c.Kind == CardKind.Word && c.Language == "zh" && c.Topic is "Animals" or "Food" or "Time")) c.Progress = Known(9);
+        string[] due = ["狗", "鱼", "现在"];
+        foreach (var c in cards.Where(c => due.Contains(c.Word))) c.Progress = Known(0);
+        for (var seed = 0; seed < 10; seed++)
+        {
+            var lesson = Plan(cards, LessonScope.Practice, seed: seed);
+            Assert.Empty(lesson.NewWords);
+            var exercises = Exercises(lesson);
+            Assert.All(exercises.SelectMany(e => e.Pairs.Select(p => p.Tests).Append(e.Tests)), c => Assert.NotEqual(CardState.New, c.Progress.State));
+            Assert.All(due, w => Assert.Contains(exercises, e => e.Kind == ExerciseKind.Choose && e.Tests.Word == w));
+            Assert.All(exercises.Where(e => e.Kind == ExerciseKind.Choose), e => Assert.Equal(4, e.Options.Count));
+        }
+    }
+
+    [Fact]
     public void New_words_are_introduced_and_known_ones_are_not()
     {
         var cards = Content();
         var lesson = Plan(cards, "Animals", ["zh"]);
-        Assert.Equal(["狗", "猫", "鸟", "牛", "山羊"], lesson.NewWords.Select(c => c.Word));
+        Assert.Equal(["狗", "猫", "牛", "山羊", "鸟"], lesson.NewWords.Select(c => c.Word));
         foreach (var c in cards.Where(c => c.Topic == "Animals")) c.Progress = Scheduler.AlreadyKnown(Today);
         Assert.Empty(Plan(cards, "Animals", ["zh"]).NewWords);
     }
@@ -207,6 +328,19 @@ public class LessonTests
         Assert.Equal([first.Tests], lesson.Missed);
         lesson.Forgive(first.Tests);
         Assert.Empty(lesson.Missed);
+    }
+
+    [Fact]
+    public void Listening_can_be_dropped_from_a_lesson_under_way()
+    {
+        var lesson = Plan(Content(), "Food", ["zh"]);
+        var total = lesson.Total;
+        while (lesson.Current!.Kind != ExerciseKind.Listen) lesson.Next(true);
+        var done = lesson.Done;
+        lesson.Drop(ExerciseKind.Listen);
+        Assert.Equal((total - 1, done), (lesson.Total, lesson.Done));
+        Assert.Empty(lesson.Missed);
+        Assert.DoesNotContain(Exercises(lesson), e => e.Kind == ExerciseKind.Listen);
     }
 
     [Fact]

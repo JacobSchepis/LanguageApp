@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using LanguageApp.Core;
 using LanguageApp.Data;
 using Microsoft.EntityFrameworkCore;
@@ -29,7 +30,14 @@ public static class Api
         });
 
         api.MapPut("/cards/{id:guid}", async (Guid id, EditCard edit, AppDb db) =>
-            Problem(edit.Text) is { } problem ? Results.BadRequest(problem) : await Change(db, id, edit.Version, c => Apply(c, edit.Text)));
+        {
+            if (Problem(edit.Text) is { } problem) return Results.BadRequest(problem);
+            var result = await Change(db, id, edit.Version, c => Apply(c, edit.Text));
+            // A meaning's cards are shown together, so they change group together.
+            if (result is Ok<Card> { Value: { Meaning: not "" } card })
+                await db.Cards.Where(c => c.Meaning == card.Meaning && c.Topic == card.Topic && c.Id != id).ExecuteUpdateAsync(u => u.SetProperty(c => c.Section, card.Section));
+            return result;
+        });
 
         api.MapPut("/cards/{id:guid}/progress", async (Guid id, SaveProgress save, AppDb db) =>
             Valid(save.Progress) ? await Change(db, id, save.Version, c => c.Progress = save.Progress) : Results.BadRequest("That progress is not valid."));
@@ -51,16 +59,6 @@ public static class Api
             await db.Cards.Where(c => c.Id == id).ExecuteDeleteAsync();
             return Results.NoContent();
         });
-
-        api.MapGet("/settings", (AppDb db) => db.Settings.AsNoTracking().SingleAsync());
-
-        api.MapPut("/settings", async (LearnerSettings settings, AppDb db) =>
-        {
-            var saved = await db.Settings.SingleAsync();
-            saved.NewCardsPerDay = Math.Clamp(settings.NewCardsPerDay, 0, LearnerSettings.MaxNewCardsPerDay);
-            await db.SaveChangesAsync();
-            return saved;
-        });
     }
 
     /// <summary>Saves only if nothing else has changed the card since the caller last saw it.</summary>
@@ -81,15 +79,15 @@ public static class Api
         (card.Language, card.Topic, card.Word) = (t.Language, t.Topic.Trim(), t.Word.Trim());
         (card.Pronunciation, card.English) = (t.Pronunciation.Trim(), t.English.Trim());
         (card.Example, card.ExampleEnglish) = (t.Example.Trim(), t.ExampleEnglish.Trim());
-        card.Kind = t.Kind;
+        (card.Kind, card.Section) = (t.Kind, t.Section.Trim());
     }
 
     static string? Problem(CardText? t) =>
         t is null ? "A card is missing."
-        : t.Language is not ("bn" or "zh") ? "The language must be bn or zh."
+        : !Card.Languages.Contains(t.Language) ? $"The language must be one of {string.Join(", ", Card.Languages)}."
         : !Enum.IsDefined(t.Kind) ? "A card is a word or a sentence."
         : string.IsNullOrWhiteSpace(t.Word) || string.IsNullOrWhiteSpace(t.English) ? "A card needs a word and its English."
-        : new[] { t.Topic, t.Word, t.Pronunciation, t.English }.Any(s => s is null || s.Length > Card.MaxText)
+        : new[] { t.Topic, t.Section, t.Word, t.Pronunciation, t.English }.Any(s => s is null || s.Length > Card.MaxText)
             || t.Meaning is null || t.Meaning.Length > Card.MaxMeaning
             || new[] { t.Example, t.ExampleEnglish }.Any(s => s is null || s.Length > Card.MaxExample) ? "Some text is missing or too long."
         : null;

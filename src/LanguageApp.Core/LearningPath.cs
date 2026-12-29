@@ -4,8 +4,29 @@ namespace LanguageApp.Core;
 public sealed record Entry(IReadOnlyList<Card> Cards)
 {
     public CardKind Kind => Cards[0].Kind;
-    public string Note => Cards[0].Note;
-    public IEnumerable<string> English => Cards.Select(c => c.English).Distinct();
+    /// <summary>What is worth knowing about it in these languages.</summary>
+    public string Note => Notes(Cards);
+    public static string Notes(IEnumerable<Card> cards) => string.Join(' ', cards.Select(c => c.Note).Where(n => n != "").Distinct());
+    public string Section => Cards[0].Section;
+
+    /// <summary>
+    /// One English heading for all the cards: "to eat, to drink" covers 吃 and 喝, and "brother" covers "older brother".
+    /// Without such a one, each different English is given.
+    /// </summary>
+    public string Title
+    {
+        get
+        {
+            var all = Cards.Select(c => c.English).Distinct().ToList();
+            if (all.Count == 1) return all[0];
+            bool Covers(string whole, string part) => whole == part || Ways(whole).Contains(Marking.WithoutBrackets(part), StringComparer.OrdinalIgnoreCase);
+            return all.FirstOrDefault(a => !a.Contains('(') && all.All(b => Covers(a, b)))
+                ?? all.FirstOrDefault(a => all.All(b => $" {b} ".Contains($" {a} ", StringComparison.OrdinalIgnoreCase)))
+                ?? string.Join(" / ", all);
+        }
+    }
+
+    IEnumerable<string> Ways(string english) => Marking.EnglishOf(new Card { English = english, Kind = Kind });
 }
 
 /// <param name="IsOwn">Made by the learner, so it stands beside the path and not on it.</param>
@@ -13,7 +34,7 @@ public sealed record Module(string Name, IReadOnlyList<Entry> Words, IReadOnlyLi
 {
     public IEnumerable<Card> Cards => Words.Concat(Sentences).SelectMany(e => e.Cards);
     public int Count => Cards.Count();
-    /// <summary>Cards answered at least once in Study, or marked as already known.</summary>
+    /// <summary>Cards answered at least once in a lesson, or marked as already known.</summary>
     public int Started => Cards.Count(c => c.Progress.State != CardState.New);
     public bool IsFinished => Started == Count;
 }
@@ -25,6 +46,10 @@ public sealed record Module(string Name, IReadOnlyList<Entry> Words, IReadOnlyLi
 /// <param name="Next">The module to point out, or null when every module on the path is finished.</param>
 public sealed record LearningPath(IReadOnlyList<Module> Modules, Module? Next)
 {
+    /// <summary>Entries by group, in order. Those without a group come last.</summary>
+    public static IEnumerable<(string Name, IReadOnlyList<Entry> Entries)> Sections(IEnumerable<Entry> entries) =>
+        entries.GroupBy(e => e.Section).OrderBy(g => g.Key == "").Select(g => (g.Key, (IReadOnlyList<Entry>)[.. g]));
+
     public static LearningPath Build(IEnumerable<Card> cards, IReadOnlyCollection<string> languages)
     {
         var modules = cards.Where(c => languages.Contains(c.Language) && c.Topic != "")

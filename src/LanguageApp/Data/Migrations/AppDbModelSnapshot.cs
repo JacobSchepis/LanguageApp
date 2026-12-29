@@ -83,6 +83,11 @@ namespace LanguageApp.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Section")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Topic")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -134,15 +139,12 @@ namespace LanguageApp.Data.Migrations
                     b.ToTable("Cards");
                 });
 
-            modelBuilder.Entity("LanguageApp.Core.LearnerSettings", b =>
+            modelBuilder.Entity("LanguageApp.Data.LearnerSettings", b =>
                 {
                     b.Property<int>("Id")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("ContentVersion")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("NewCardsPerDay")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");

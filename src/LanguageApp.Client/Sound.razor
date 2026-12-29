@@ -1,0 +1,39 @@
+@implements IDisposable
+@inject Learner Learner
+
+@* How a word is said, in pinyin or phonetics. When the learner has these turned off, a button shows this one. *@
+@if (Text != "")
+{
+    @if (!Learner.HideSounds || Always || peeked == Text) { <small class="sound">@Text</small> }
+    else if (CanPeek) { <button type="button" class="peek" aria-label="Show how to say @Word" @onclick="() => peeked = Text">Show @Languages.SoundName(Language)</button> }
+}
+
+@code {
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter, EditorRequired] public string Language { get; set; } = "";
+    /// <summary>The word itself, for screen readers.</summary>
+    [Parameter] public string Word { get; set; } = "";
+    /// <summary>Show it even when turned off, because the learner answered in pinyin or phonetics.</summary>
+    [Parameter] public bool Always { get; set; }
+    /// <summary>Off inside other buttons, and while a question is still open.</summary>
+    [Parameter] public bool CanPeek { get; set; } = true;
+
+    string? peeked;
+    bool hidden;
+
+    protected override void OnInitialized()
+    {
+        hidden = Learner.HideSounds;
+        Learner.Changed += Update;
+    }
+
+    /// <summary>Nothing passed in changes when the setting does, so this has to notice for itself.</summary>
+    void Update()
+    {
+        if (hidden == Learner.HideSounds) return;
+        (hidden, peeked) = (Learner.HideSounds, null);
+        StateHasChanged();
+    }
+
+    public void Dispose() => Learner.Changed -= Update;
+}

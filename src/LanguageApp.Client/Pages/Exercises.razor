@@ -1,0 +1,93 @@
+@page "/exercises"
+@implements IDisposable
+@inject Learner Learner
+
+<PageTitle>Exercises</PageTitle>
+
+<div class="sheetlike">
+    <h2>Exercises</h2>
+    <p class="sub">Every kind of exercise, with a real example to try. Nothing here counts towards your progress.</p>
+
+    <div class="demos">
+        @foreach (var d in demos)
+        {
+            <section class="demo" @key="d.Title">
+                <h4>@d.Title</h4>
+                <p>@d.About</p>
+                @if (d.Exercise is not { } e) { <p class="sub">@d.Missing</p> }
+                else
+                {
+                    <ExerciseView @key="d.Turn" Exercise="e" Demo="true" Marked="@(d.Mark is not null)" OnAnswer="a => (d.Given, d.Mark) = a" />
+                    @if (d.Mark is { } mark) { <Verdict Exercise="e" Mark="mark" Given="@d.Given"><button class="go" @onclick="() => Renew(d)">Try another</button></Verdict> }
+                    else { <button class="again" @onclick="() => Renew(d)">Show a different one</button> }
+                }
+            </section>
+        }
+    </div>
+
+</div>
+
+@code {
+    const string NoVoice = "This needs a voice for the language, and this device has none.";
+
+    sealed class Demo(string title, ExerciseKind kind, string about, bool choices = false)
+    {
+        public string Title => title;
+        public ExerciseKind Kind => kind;
+        public string About => about;
+        public bool Choices => choices;
+        public string Missing => kind == ExerciseKind.Listen ? NoVoice : "There are not enough words for this one yet.";
+        public Exercise? Exercise;
+        public Mark? Mark;
+        public string Given = "";
+        public int Turn;
+    }
+
+    readonly List<Demo> demos =
+    [
+        new("Choose the meaning", ExerciseKind.Choose, "Pick the right translation out of four. New words start here."),
+        new("Match pairs", ExerciseKind.Match, "Tap a word, then its translation, until all the pairs are gone."),
+        new("Choose the reading", ExerciseKind.Read, "See a new word in its own script and pick its pinyin or phonetics.", choices: true),
+        new("Type the reading", ExerciseKind.Read, "The same for words you have started, but you type it. Tones are optional."),
+        new("Build the sentence", ExerciseKind.Build, "Translate a sentence by tapping its words in order. Some do not belong."),
+        new("Listen and build", ExerciseKind.Listen, "Hear a sentence and put together what was said."),
+        new("Type the translation", ExerciseKind.Type, "Translate with no help. Pinyin and phonetics count too.")
+    ];
+
+    string choice = "";
+    bool voices;
+
+    protected override void OnInitialized()
+    {
+        Fill();
+        Learner.Changed += Update;
+    }
+
+    void Fill()
+    {
+        choice = Learner.Choice;
+        voices = Learner.Chosen.Any(Learner.CanSay);
+        demos.ForEach(Renew);
+    }
+
+    void Renew(Demo d)
+    {
+        string[] languages = d.Kind == ExerciseKind.Listen ? [.. Learner.Chosen.Where(Learner.CanSay)] : Learner.Chosen;
+        d.Exercise = LessonPlan.Example(d.Kind, Learner.Cards, languages, Random.Shared, d.Choices);
+        (d.Mark, d.Given) = (null, "");
+        d.Turn++;
+    }
+
+    void Update()
+    {
+        if (choice != Learner.Choice) Fill();
+        else if (!voices && Learner.Chosen.Any(Learner.CanSay))     // browsers can take a moment to list their voices
+        {
+            voices = true;
+            demos.Where(d => d.Exercise is null).ToList().ForEach(Renew);
+        }
+        StateHasChanged();
+    }
+
+    public void Dispose() => Learner.Changed -= Update;
+}

@@ -1,0 +1,51 @@
+@inject Learner Learner
+
+@* Words or sentences as tiles, in their groups. The languages of a meaning share a tile. *@
+@foreach (var g in LearningPath.Sections(Entries))
+{
+    <section class="group">
+        @if (Headings && g.Name != "") { <h4>@g.Name</h4> }
+        <ul class="tiles @(Long ? "long" : null)">
+            @foreach (var e in g.Entries)
+            {
+                <li @key="e.Cards[0].Id" class="vocab">
+                    <b class="title">@e.Title</b>
+                    <div class="@(Learner.Mixed ? "langpair" : null)">
+                        @foreach (var l in Learner.Chosen)
+                        {
+                            <div>
+                                @foreach (var c in e.Cards.Where(c => c.Language == l))
+                                {
+                                    <div class="word">
+                                        <div class="say">
+                                        <span class="w" lang="@Languages.Tag(l)">@c.Word</span>
+                                        @if (Learner.CanSay(l))
+                                        {
+                                            <button class="mini" aria-label="Listen to @c.Word, @c.English" title="Listen" @onclick="() => Learner.Speak(c)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" /></svg></button>
+                                        }
+                                        </div>
+                                        <Sound Text="@c.Pronunciation" Language="@l" Word="@c.Word" />
+                                        @if (c.English != e.Title) { <small class="own-en">@c.English</small> }
+                                        @if (c.Progress.State != CardState.New) { <small class="stage">@Learner.Status(c)</small> }
+                                        @if (OnEdit.HasDelegate) { <button class="mini" aria-label="Edit @c.Word, @c.English" @onclick="() => OnEdit.InvokeAsync(c)">Edit</button> }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                    @if (e.Note != "") { <details><summary>Good to know</summary><p>@e.Note</p></details> }
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Entry> Entries { get; set; } = [];
+    /// <summary>Wider tiles, for sentences.</summary>
+    [Parameter] public bool Long { get; set; }
+    /// <summary>Whether to name the groups.</summary>
+    [Parameter] public bool Headings { get; set; } = true;
+    /// <summary>Shows an edit button on each word when set.</summary>
+    [Parameter] public EventCallback<Card> OnEdit { get; set; }
+}

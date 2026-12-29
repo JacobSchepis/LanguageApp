@@ -25,18 +25,17 @@ public sealed class ApiTests : IDisposable
     public async Task Starter_cards_are_there_and_new()
     {
         var cards = await Cards();
-        Assert.Equal((275, 281), (cards.Count(c => c.Language == "bn"), cards.Count(c => c.Language == "zh")));
+        Assert.Equal((277, 279, 283), (cards.Count(c => c.Language == "bn"), cards.Count(c => c.Language == "hi"), cards.Count(c => c.Language == "zh")));
         Assert.All(cards, c => Assert.Equal(Progress.None, c.Progress));
-        Assert.Equal(10, (await http.GetFromJsonAsync<LearnerSettings>("/api/settings"))!.NewCardsPerDay);
     }
 
     [Fact]
-    public async Task Every_starter_meaning_comes_in_both_languages()
+    public async Task Every_starter_meaning_comes_in_every_language()
     {
         var meanings = (await Cards()).GroupBy(c => c.Meaning).ToList();
-        Assert.Equal(271, meanings.Count);
-        Assert.All(meanings, m => Assert.Equal(["bn", "zh"], m.Select(c => c.Language).Distinct().Order()));
-        Assert.All(meanings, m => Assert.Single(m.Select(c => (c.Topic, c.Kind, c.Note)).Distinct()));
+        Assert.Equal(273, meanings.Count);
+        Assert.All(meanings, m => Assert.Equal(Card.Languages, m.Select(c => c.Language).Distinct().Order()));
+        Assert.All(meanings, m => Assert.Single(m.Select(c => (c.Topic, c.Kind)).Distinct()));
     }
 
     [Fact]
@@ -52,7 +51,7 @@ public sealed class ApiTests : IDisposable
 
         using var restarted = Start();
         var after = await Cards(restarted.CreateClient());
-        Assert.Equal(555, after.Count);
+        Assert.Equal(838, after.Count);
         var saved = after.Single(c => c.Id == cards[0].Id);
         Assert.Equal((learning, 1, DateTimeKind.Utc), (saved.Progress, saved.Version, saved.Progress.DueAtUtc!.Value.Kind));
         Assert.Equal(review, after.Single(c => c.Id == cards[1].Id).Progress);
@@ -75,8 +74,8 @@ public sealed class ApiTests : IDisposable
             sql.CommandText = """
                 UPDATE Settings SET ContentVersion = 1;
                 UPDATE Cards SET Accepted = 'আমার উত্তর', AcceptedEnglish = '' WHERE Word = 'আমি চা খাই';
-                DELETE FROM Cards WHERE Word IN ('ধীরে', 'লবণ', 'কুকুর');
-                UPDATE Cards SET Meaning = '', Note = '';
+                DELETE FROM Cards WHERE Word IN ('ধীরে', 'লবণ', 'কুকুর') OR Language = 'hi';
+                UPDATE Cards SET Meaning = '', Note = '', Section = '';
                 UPDATE Cards SET English = 'spicy, hot' WHERE Word = 'ঝাল';
                 UPDATE Cards SET English = 'my wording' WHERE Word = '慢';
                 UPDATE Cards SET Topic = 'Food', Position = 40 WHERE Word = 'চা' AND IsStarter;
@@ -89,9 +88,11 @@ public sealed class ApiTests : IDisposable
         var tea = after.Single(c => c.Word == "চা" && c.IsStarter);
         Assert.Equal((Named("চা").Id, "Tea and taste", progress), (tea.Id, tea.Topic, tea.Progress));
         Assert.Equal(("tea", true), (tea.Meaning, tea.Note != ""));
+        Assert.Equal("On the table", tea.Section);
         Assert.Equal("spicy", after.Single(c => c.Word == "ঝাল").English);
         Assert.Equal("my wording", after.Single(c => c.Word == "慢").English);
         Assert.Contains(after, c => c.Word == "কুকুর");
+        Assert.Equal(279, after.Count(c => c.Language == "hi" && c.Meaning != "" && c.Progress == Progress.None));
         var drink = after.Single(c => c.Word == "আমি চা খাই");
         Assert.Contains("আমার উত্তর", drink.Accepted);     // the learner's own answer is kept beside ours
         Assert.Contains("আমি চা পান করি", drink.Accepted);
@@ -120,10 +121,11 @@ public sealed class ApiTests : IDisposable
         Assert.Equal([("bn", "own-tea"), ("zh", "own-tea")], added.Select(c => (c.Language, c.Meaning)));
         var card = added[0];
         Assert.Equal(("চা", false), (card.Word, card.IsStarter));
-        var edit = new EditCard(Tea with { English = "tea (drink)" }, card.Version);
+        var edit = new EditCard(Tea with { English = "tea (drink)", Section = "Drinks" }, card.Version);
         (await http.PutAsJsonAsync($"/api/cards/{card.Id}", edit)).EnsureSuccessStatusCode();
         var saved = (await Cards()).Single(c => c.Id == card.Id);
         Assert.Equal(("tea (drink)", "own-tea"), (saved.English, saved.Meaning));
+        Assert.All((await Cards()).Where(c => c.Meaning == "own-tea"), c => Assert.Equal("Drinks", c.Section));     // both languages move
     }
 
     [Fact]
@@ -148,17 +150,10 @@ public sealed class ApiTests : IDisposable
         await Refused(Tea with { Word = " " });
         await Refused(Tea with { English = new string('x', 201) });
         await Refused(Tea with { Topic = null! });
-        Assert.Equal(556, (await Cards()).Count);     // the good card beside each bad one was not added either
+        Assert.Equal(839, (await Cards()).Count);     // the good card beside each bad one was not added either
         Assert.Equal(HttpStatusCode.BadRequest, (await http.PostAsJsonAsync("/api/cards", Array.Empty<CardText>())).StatusCode);
         var card = (await Cards())[0];
         var bad = new SaveProgress(Progress.None with { State = CardState.Review }, 0);
         Assert.Equal(HttpStatusCode.BadRequest, (await http.PutAsJsonAsync($"/api/cards/{card.Id}/progress", bad)).StatusCode);
-    }
-
-    [Fact]
-    public async Task New_cards_a_day_stays_within_limits()
-    {
-        await http.PutAsJsonAsync("/api/settings", new LearnerSettings { NewCardsPerDay = 500 });
-        Assert.Equal(100, (await http.GetFromJsonAsync<LearnerSettings>("/api/settings"))!.NewCardsPerDay);
     }
 }

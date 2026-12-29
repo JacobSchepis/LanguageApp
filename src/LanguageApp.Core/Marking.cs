@@ -5,9 +5,10 @@ namespace LanguageApp.Core;
 public enum Mark { Wrong, Slip, Right }
 
 /// <summary>Every answer that counts as right for one question, and how strictly to compare.</summary>
-/// <param name="Language">"en", "bn" or "zh": the language of the answer.</param>
+/// <param name="Language">"en" or one of Card.Languages: the language of the answer.</param>
+/// <param name="Reading">The answer is how a word is said. Tones may be left out, but other slips change the sound, so they are not let through.</param>
 /// <param name="AnyGender">Take 他 and 她 as the same, when the question does not say which.</param>
-public sealed partial record Marking(string Language, IReadOnlyList<string> Accepted, bool AnyGender = false)
+public sealed partial record Marking(string Language, IReadOnlyList<string> Accepted, bool AnyGender = false, bool Reading = false)
 {
     /// <summary>Slip means right but for a small spelling mistake in a longer word.</summary>
     public Mark Check(string given)
@@ -15,6 +16,7 @@ public sealed partial record Marking(string Language, IReadOnlyList<string> Acce
         var mine = Key(given);
         if (mine == "") return Mark.Wrong;
         if (Accepted.Any(a => Key(a) == mine)) return Mark.Right;
+        if (Reading) return Mark.Wrong;
         var words = Spelled(given);
         return words.Length > 0 && Accepted.Any(a => Close(words, Spelled(a))) ? Mark.Slip : Mark.Wrong;
     }
@@ -22,18 +24,29 @@ public sealed partial record Marking(string Language, IReadOnlyList<string> Acce
     string Key(string s)
     {
         if (Language == "en") return string.Concat(English(s));
-        var key = Answers.Flatten(s).Replace("chh", "ch");
+        var key = Answers.Key(s, Language).Replace("chh", "ch");
+        if (Reading && Language == "bn") return Loosen(key);
         return AnyGender ? key.Replace('她', '他') : key;
     }
+
+    /// <summary>There is no one way to spell Bangla in Latin letters, so common ways of writing the same sound count as equal.</summary>
+    static string Loosen(string s)
+    {
+        foreach (var (from, to) in new[] { ("sh", "s"), ("ee", "i"), ("oo", "u"), ("ph", "f"), ("z", "j"), ("v", "bh"), ("w", "o"), ("y", "i"), ("chch", "ch") }) s = s.Replace(from, to);
+        return Doubled().Replace(s, "$1");
+    }
+
+    [GeneratedRegex(@"(.)\1+")] private static partial Regex Doubled();
 
     /// <summary>The words, if they are in Latin letters. Script has to be exact.</summary>
     string[] Spelled(string s) =>
         Language == "en" ? English(s)
-        : s.Any(c => c is >= '\u0980' and <= '\u09ff' or >= '\u4e00' and <= '\u9fff') ? []
-        : [.. s.Split(' ').Select(Answers.Flatten).Where(w => w != "")];
+        : s.Any(c => c is >= '\u0900' and <= '\u09ff' or >= '\u4e00' and <= '\u9fff') ? []
+        : [.. s.Split(' ').Select(w => Answers.Key(w, Language)).Where(w => w != "")];
 
-    static bool Close(string[] a, string[] b) =>
-        a.Length == b.Length && a.Zip(b).All(p => p.First == p.Second || Math.Min(p.First.Length, p.Second.Length) >= 5 && OneEditApart(p.First, p.Second));
+    /// <summary>The last letter of a Hindi word is its ending: larka is a boy and larki a girl, so that is no slip.</summary>
+    bool Close(string[] a, string[] b) =>
+        a.Length == b.Length && a.Zip(b).All(p => p.First == p.Second || (Language != "hi" || p.First[^1] == p.Second[^1]) && Math.Min(p.First.Length, p.Second.Length) >= 5 && OneEditApart(p.First, p.Second));
 
     /// <summary>One letter wrong, missing or extra, or two neighbours swapped.</summary>
     static bool OneEditApart(string a, string b)
@@ -77,7 +90,7 @@ public sealed partial record Marking(string Language, IReadOnlyList<string> Acce
     }
 
     public static IEnumerable<string> WaysToWrite(Card card) =>
-        new[] { card.Word, card.Pronunciation }.Concat(Lines(card.Accepted)).Where(s => s != "");
+        new[] { card.Word, card.Pronunciation }.Concat(Lines(card.Accepted)).Where(s => s != "").SelectMany(Answers.Spellings);
 
     static IEnumerable<string> Halves(string s) =>
         !Slashed().IsMatch(s) ? [s] : [s, Slashed().Replace(s, "$1"), Slashed().Replace(s, "$2")];

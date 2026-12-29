@@ -1,0 +1,30 @@
+@* How an exercise was answered: the right answer and anything worth knowing about it. *@
+<div class="verdict @(Mark == Mark.Wrong ? "bad" : "good")" role="status">
+    <div>
+        <b>@Heading</b>
+        @if (Exercise.Kind != ExerciseKind.Match)
+        {
+            @if (Mark != Mark.Right || Exercise.Kind == ExerciseKind.Read || !SameAsAnswer) { <p class="was"><PhraseText Phrase="Exercise.Answer" CanPeek="true" Always="Languages.IsRomanised(Given)" /></p> }
+            @if (Exercise.Kind is ExerciseKind.Listen or ExerciseKind.Read) { <p>@Exercise.Tests.English</p> }
+            @if (Exercise.Tests.Note != "") { <p class="why">@Exercise.Tests.Note</p> }
+        }
+    </div>
+    <div class="row">@ChildContent</div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Exercise Exercise { get; set; } = null!;
+    [Parameter, EditorRequired] public Mark Mark { get; set; }
+    [Parameter] public string Given { get; set; } = "";
+    /// <summary>The buttons underneath.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    bool SameAsAnswer => Answers.Flatten(Given) == Answers.Flatten(Marking.WithoutBrackets(Exercise.Answer.Text));
+
+    string Heading => Mark switch
+    {
+        Mark.Right => Exercise.Kind == ExerciseKind.Match ? "All matched" : "Right",
+        Mark.Slip => "Right, but check the spelling",
+        _ => Given == "" ? "Here is the answer" : "Not quite"
+    };
+}

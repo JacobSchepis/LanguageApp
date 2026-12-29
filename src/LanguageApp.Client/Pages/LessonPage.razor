@@ -1,12 +1,13 @@
 @page "/lesson"
+@page "/practise"
 @implements IDisposable
 @inject Learner Learner
 
-<PageTitle>Lesson: @Module</PageTitle>
+<PageTitle>@Title</PageTitle>
 
 <div class="study">
     <div class="bar">
-        <a href="@ModulePage" style="color:#fff">@Module</a>
+        @if (!Practising) { <a href="@Back" style="color:#fff">@(Part ?? Module)</a> }
         <label class="chk"><input type="checkbox" checked="@(!Learner.HideSounds)" @onchange="e => Learner.SetHideSounds(e.Value is not true)" />Show pronunciation</label>
         @if (lesson is not null && begun) { <span class="counts">@lesson.Done of @lesson.Total</span> }
     </div>
@@ -14,7 +15,8 @@
     @if (lesson is null || !begun)
     {
         <div class="sheetlike" style="width:100%">
-            <h2>Lesson: @Module</h2>
+            <h2>@Title</h2>
+            @if (Practising) { <p class="sub">@Due</p> }
             <h3>Translate</h3>
             <div class="row">
                 @foreach (var d in directions)
@@ -22,9 +24,13 @@
                     <label class="chk pick"><input type="checkbox" checked="@Learner.Practises(d)" @onchange="e => Toggle(d, e.Value is true)" />@Languages.Name(d.From) to @Languages.Name(d.To)</label>
                 }
             </div>
+            @if (Learner.ListeningPaused && Learner.Chosen.Any(Learner.CanSay))
+            {
+                <div class="row" style="margin-top:14px"><span>No listening exercises until @Learner.ListenAgainAt.</span><button @onclick="ListenAgain">Turn listening back on</button></div>
+            }
             @if (lesson is null || lesson.Total == 0)
             {
-                <p class="sub">@(directions.Any(Learner.Practises) ? "There is not enough here for a lesson yet." : "Tick at least one direction.")</p>
+                <p class="sub">@(!directions.Any(Learner.Practises) ? "Tick at least one direction." : Practising ? "Start a lesson in any module, and its words will come back here." : "There is not enough here for a lesson yet.")</p>
             }
             else
             {
@@ -36,7 +42,7 @@
                         {
                             <li>
                                 <span class="w" lang="@Languages.Tag(c.Language)">@c.Word</span>
-                                <span class="m">@c.English<small>@c.Pronunciation</small></span>
+                                <span class="m">@c.English<Sound Text="@c.Pronunciation" Language="@c.Language" Word="@c.Word" /></span>
                                 @if (Learner.CanSay(c.Language)) { <button aria-label="Listen to @c.English" @onclick="() => Learner.Speak(c)">Listen</button> }
                             </li>
                         }
@@ -49,44 +55,33 @@
     else if (lesson.Current is { } e)
     {
         <progress max="@lesson.Total" value="@lesson.Done" aria-label="Lesson progress"></progress>
-        <ExerciseView @key="turn" Exercise="e" Marked="@(mark is not null)" OnAnswer="Answered" OnPair="p => Count(p.Card, p.Right)" />
+        <ExerciseView @key="turn" Exercise="e" Marked="@(mark is not null)" OnAnswer="Answered" OnPair="p => Count(p.Card, p.Right)" OnCannotListen="SkipListening" />
         @if (mark is { } m)
         {
-            <div class="verdict @(m == Mark.Wrong ? "bad" : "good")" role="status">
-                <div>
-                    <b>@Verdict(m)</b>
-                    @if (e.Kind != ExerciseKind.Match)
-                    {
-                        @if (m != Mark.Right || e.Marking.Check(given) == Mark.Right && !Same(given, e.Answer)) { <p class="was"><PhraseText Phrase="e.Answer" /></p> }
-                        @if (e.Kind == ExerciseKind.Listen) { <p>@e.Tests.English</p> }
-                        @if (e.Tests.Note != "") { <p class="why">@e.Tests.Note</p> }
-                    }
-                </div>
-                <div class="row">
-                    <button class="go" @ref="onward" data-key="space" @onclick="Next">Continue</button>
-                    @if (m == Mark.Wrong && given != "" && e.Kind is ExerciseKind.Type or ExerciseKind.Build) { <button @onclick="Dispute">My answer was right too</button> }
-                </div>
-            </div>
+            <Verdict Exercise="e" Mark="m" Given="@given">
+                <button class="go" @ref="onward" data-key="space" @onclick="Next">Continue</button>
+                @if (m == Mark.Wrong && given != "" && (e.Kind is ExerciseKind.Type or ExerciseKind.Build || e.Kind == ExerciseKind.Read && e.Options.Count == 0)) { <button @onclick="Dispute">My answer was right too</button> }
+            </Verdict>
         }
     }
     else
     {
         <div class="card">
-            <p class="en">Lesson done</p>
+            <p class="en">@(Practising ? "Practice done" : "Lesson done")</p>
             @if (lesson.Missed.Count > 0)
             {
                 <p class="ex">Worth another look:</p>
                 <ul class="list" style="align-self:stretch">
                     @foreach (var c in lesson.Missed)
                     {
-                        <li><span class="w" lang="@Languages.Tag(c.Language)">@c.Word</span><span class="m" style="text-align:start">@c.English<small>@c.Pronunciation</small></span></li>
+                        <li><span class="w" lang="@Languages.Tag(c.Language)">@c.Word</span><span class="m" style="text-align:start">@c.English<Sound Text="@c.Pronunciation" Language="@c.Language" Word="@c.Word" /></span></li>
                     }
                 </ul>
             }
             else { <p class="ex">You got everything right first time.</p> }
             <div class="row center">
-                <button class="go" @onclick="Plan">Another lesson</button>
-                <a class="btn" href="@ModulePage">Back to the module</a>
+                <button class="go" @onclick="Plan">@(Practising ? "Practise more" : "Another lesson")</button>
+                @if (!Practising) { <a class="btn" href="@Back">Back to @(Part ?? Module)</a> }
                 <a class="btn" href="">All modules</a>
             </div>
         </div>
@@ -94,10 +89,15 @@
 </div>
 
 @code {
-    [SupplyParameterFromQuery] public string Module { get; set; } = "";
+    /// <summary>Nothing for practice, which brings back words from every module.</summary>
+    [SupplyParameterFromQuery] public string? Module { get; set; }
+    /// <summary>One group of the module, as on its page.</summary>
+    [SupplyParameterFromQuery] public string? Group { get; set; }
+    /// <summary>"sentences", or "other" for the words without a group.</summary>
+    [SupplyParameterFromQuery] public string? Kind { get; set; }
 
     string choice = "", given = "";
-    string? planned;
+    LessonScope? planned;
     Lesson? lesson;
     bool begun, focusOnward;
     int turn;
@@ -105,7 +105,17 @@
     (Guid Id, Progress Was, bool MissedBefore)? before;     // to take a miss back
     ElementReference onward;
 
-    string ModulePage => $"module?name={Uri.EscapeDataString(Module)}";
+    LessonScope Scope => new(Module ?? "", Kind == "other" ? "" : Group, Kind == "sentences");
+    bool Practising => Scope == LessonScope.Practice;
+    string? Part => Kind switch { "sentences" => "Phrases and sentences", "other" => "Other words", _ => Group };
+    string Title => Practising ? "Practise" : $"Lesson: {Part ?? Module}";
+    string Back => $"module?name={Uri.EscapeDataString(Module ?? "")}" + (Kind is not null ? $"&kind={Kind}" : Group is not null ? $"&group={Uri.EscapeDataString(Group)}" : "");
+    string Due => Learner.DueCount switch
+    {
+        0 => "Nothing is due, so this mixes words you have started, from every module.",
+        1 => "One word or sentence is ready to come back.",
+        var n => $"{n} words and sentences are ready to come back. This takes a few at a time."
+    };
     List<Direction> directions => Direction.Among(Learner.Chosen);
 
     protected override void OnInitialized()
@@ -116,8 +126,8 @@
 
     protected override void OnParametersSet()
     {
-        if (planned == Module) return;
-        planned = Module;
+        if (planned == Scope) return;
+        planned = Scope;
         Plan();
     }
 
@@ -130,12 +140,21 @@
 
     void Plan()
     {
-        lesson = Learner.PlanLesson(Module);
+        lesson = Learner.PlanLesson(Scope);
         (begun, mark, given) = (false, null, "");
         turn++;
     }
 
     void Toggle(Direction d, bool on) { Learner.SetPractises(d, on); Plan(); }
+
+    void ListenAgain() { Learner.ResumeListening(); Plan(); }
+
+    void SkipListening()
+    {
+        Learner.PauseListening();
+        lesson!.Drop(ExerciseKind.Listen);
+        turn++;
+    }
 
     void Answered((string Given, Mark Mark) answer)
     {
@@ -174,18 +193,11 @@
         Learner.SetProgress(card, Scheduler.AfterExercise(b.Was, true, b.MissedBefore, Learner.NowUtc, Learner.Today));
         mark = Mark.Right;
         Next();
-        if (await Learner.AcceptAsync(b.Id, text, e.Answer.Language == Direction.English) is { } problem) Learner.Say(problem, 6);
+        // Another way to spell a sound is not another translation, so it is counted but not kept.
+        if (e.Kind == ExerciseKind.Read) Learner.Say("Counted as right.", 4);
+        else if (await Learner.AcceptAsync(b.Id, text, e.Answer.Language == Direction.English) is { } problem) Learner.Say(problem, 6);
         else Learner.Say("Saved. That answer will count from now on.", 4);
     }
-
-    static bool Same(string given, Phrase answer) => Answers.Flatten(given) == Answers.Flatten(Marking.WithoutBrackets(answer.Text));
-
-    string Verdict(Mark m) => m switch
-    {
-        Mark.Right => lesson!.Current!.Kind == ExerciseKind.Match ? "All matched" : "Right",
-        Mark.Slip => "Right, but check the spelling",
-        _ => given == "" ? "Here is the answer" : "Not quite"
-    };
 
     void Update()
     {

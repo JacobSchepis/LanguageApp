@@ -1,6 +1,6 @@
 // The few browser features Blazor cannot reach by itself.
 const synth = window.speechSynthesis;
-const voiceFor = lang => synth?.getVoices().find(v => lang === 'bn' ? /^bn/i.test(v.lang) : /^(zh[-_](CN|Hans)|cmn)/i.test(v.lang));
+const voiceFor = lang => synth?.getVoices().find(v => (lang === 'zh' ? /^(zh[-_](CN|Hans)|cmn)/i : new RegExp('^' + lang, 'i')).test(v.lang));
 
 export function start(app) {
   synth?.addEventListener?.('voiceschanged', () => app.invokeMethodAsync('VoicesChanged'));
@@ -26,5 +26,6 @@ export function speak(text, lang) {
   u.voice = voice; u.lang = voice.lang; u.rate = .85;
   synth.speak(u);
 }
+export const hush = () => synth?.cancel();
 export const scrollToTop = () => document.getElementById('main')?.scrollTo(0, 0);
 export const showModal = dialog => dialog.showModal();
