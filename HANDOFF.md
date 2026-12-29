@@ -16,7 +16,7 @@ A Duolingo-like web app tailored to them, for **Bangla** (knows very little) and
 ## Where things stand
 
 - `prototype/` works as plain HTML, CSS and JavaScript. It relied on Claude's artifact hosting for sign-in, database, AI and some voice, and none of that carries over.
-- The real app is in `src/`, with tests in `tests/`. Study and Cards work locally on SQLite, and progress is saved on the server. The reader, writing pages, AI, sign-in and Azure voices are not built.
+- The real app is in `src/`, with tests in `tests/`. Modules, Study and the word list work locally on SQLite, and progress is saved on the server. The reader, writing pages, AI, sign-in and Azure voices are not built.
 - No Azure resources exist, and there is no GitHub remote.
 - A hosted copy of the prototype is still on the owner's Claude account, private to them. Any progress saved there is not in this repo.
 
@@ -56,12 +56,22 @@ Found on the machine: .NET SDK 10.0.405 and 8.0, Azure CLI, Azure Functions tool
 - `src/LanguageApp`: server. `Api.cs` has the endpoints, `Data/` the database, migrations and first-run seeding.
 - `src/LanguageApp.Client`: pages that run in the browser. `Learner.cs` holds the shared state and does the saving.
 
+Pages: Modules (home, a path) → a module's word list and sentence list → Review or Study. Study without a module covers everything. All words is where words are added and edited.
+
 Decisions made while building:
+
+- **The owner wants the app organised in modules** (2026-12-29), each with a list of single words, a list of short sentences, and buttons to review them. A module is a card's `Topic`; there is no separate table. Typing a new module name on a card creates the module.
+- **Modules form a path, and all of them are open** (owner's choice, 2026-12-29). `LearningPath` highlights the next one: it carries on from the furthest module begun in Study, so skipping ahead moves it. Review does not move it. The learner's own modules are listed apart.
+- **Bangla and Mandarin share one path** (owner, 2026-12-29). A module is a set of meanings, and each meaning has cards in both languages, linked by `Card.Meaning`. Progress belongs to the card, so it is separate per language. The learner picks Bangla, Mandarin or Both.
+- **In Both, Recall and Type ask the two languages together**, and each is graded on its own. Study pairs them only when both are due. Recognise and Listen mix single cards. `StudyQueue.WithPartners` does the pairing.
+- **Differences in grammar or custom go in `Card.Note`**, shown with the answer and in the module's lists. One meaning may have several cards in a language (ভাই is 哥哥 and 弟弟), each with its own English.
+- **"I already know this"** marks a new card, or a module in one language, as known. It comes back in three to five weeks and does not use up the day's new cards.
+- **Review and Study are different.** Review (`ReviewRound`) runs through a module's whole list on demand, repeats missed words and never changes the schedule. Study follows the schedule.
 
 - **The browser schedules, the server stores.** Grading is applied at once and saved in the background, with retries. Only the browser knows the learner's local day. Closing the page while offline loses unsaved answers.
 - **Learning cards store a UTC time, review cards a calendar day** (`DueOn`), so changing time zone does not shift reviews.
 - **Each card has a version.** A save from a device with an old copy is refused, and that device then shows the saved card.
-- **Starter cards are loaded once**, when the database is created. Later changes to `content/` do not reach an existing database, so corrections need an edit in the app or a migration.
+- **Starter cards have editions** (`Starter.Edition`, and `since` in the JSON). On start, an older database gets the new cards and any new module, order or kind for the old ones. Progress is kept, and deleted cards stay deleted. Cards are matched by language and word, so a corrected spelling or pronunciation does not reach an existing database yet. Changed English does, if the old text is kept in `was`.
 - **There is no sign-in, so the API is open to anyone who can reach it.** Keep it on localhost until step 5.
 - Fonts still come from Google Fonts.
 - The local database is `src/LanguageApp/languageapp.db`. Git ignores it, and it holds real progress, so don't delete it.
@@ -94,6 +104,8 @@ A card is new, learning or in review. Ease starts at 2.5 and never goes below 1.
 
 ### Reader (`sentences`, `pages`, `mixPage`, `ruby`)
 
+**The plan has changed since the prototype** (discussed with the owner, 2026-12-29). They want excerpts, later perhaps books, that are mostly English with some words or phrases in Bangla or Mandarin, and that shift towards the language as they learn more words. So what gets swapped depends on the words they know from Study, not on a fixed percentage of sentences. Proposed stages: single words (mostly nouns, because Bangla endings and word order change), then phrases, then whole sentences. The notes below describe the prototype's sentence version; the last stage can reuse them.
+
 1. Our code splits the English into numbered sentences, keeping `"Where is it?" he asked.` in one piece, and into pages of about 1,400 characters.
 2. The AI gets the numbered list and how many to swap (10% to 100%, default 30%). It picks sentences whose meaning can be guessed from context, and is told the learner's level and up to 80 words they have studied.
 3. It replies with one JSON object per line: sentence number, translation, romanisation, and a word list with meanings. Lines appear on the page as they arrive, and malformed ones are skipped.
@@ -114,13 +126,13 @@ Write a short English piece on a requested topic, then mix it. Suggest 12 cards 
 
 ### Looks
 
-Magenta (rickshaw-art) for Bangla, cobalt (porcelain) for Mandarin, light and dark, navigation at the bottom on phones. Fonts: Anek Latin, Anek Bangla, Noto Sans SC. `style.css` should mostly carry over.
+Magenta (rickshaw-art) for Bangla, cobalt (porcelain) for Mandarin, green for both together, light and dark, navigation at the bottom on phones. Fonts: Anek Latin, Anek Bangla, Noto Sans SC. `style.css` should mostly carry over.
 
 Pronunciation above words needs `ruby-align: center` and an inline-block wrapper around the word. Without them the browser stretches Bangla letters apart (চা becomes "চ া").
 
 ## Content
 
-- `content/starter-cards.json`: 84 Bangla and 82 Mandarin cards.
+- `content/starter-cards.json`: 20 modules with 271 meanings (154 words, 117 phrases or sentences), as 275 Bangla and 281 Mandarin cards, with 74 notes. The order in the file is the path order.
 - `content/bangla-letters.json`: 82 letters, vowel signs, joined letters and numerals.
 
 These were written by Claude and have **not been checked by a native speaker**.
@@ -130,7 +142,7 @@ These were written by Claude and have **not been checked by a native speaker**.
 1. Done: solution with a shared library, server, client and tests.
 2. Done: scheduling in the shared library.
 3. Done: Cards and Study on SQLite, seeded from `content/`.
-4. AI interface and the reader. Judge real output with the owner early: translation quality and difficulty are the biggest unknowns.
+4. Done: modules as one path shared by both languages, with words, sentences and mixed tests. Next: AI interface and the reader that grows with known words. Judge real output with the owner early: translation quality and difficulty are the biggest unknowns.
 5. Sign-in, then Azure deployment, once prices are agreed.
 6. Azure voices, then the writing pages.
 7. Later: speaking practice with pronunciation feedback.

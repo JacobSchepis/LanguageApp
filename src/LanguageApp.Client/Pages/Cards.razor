@@ -2,37 +2,44 @@
 @implements IDisposable
 @inject Learner Learner
 
-<PageTitle>@Learner.LanguageName cards</PageTitle>
+<PageTitle>All @Learner.ChoiceName words</PageTitle>
 
 <div class="sheetlike">
-    <h2>@Learner.LanguageName cards</h2>
-    <p class="sub">@all.Count cards: @Count("Known") known, @Count("Reviewing") reviewing, @Count("Learning") learning, @Count("New") new.</p>
+    <h2>All @Learner.ChoiceName words</h2>
+    <p class="sub">@all.Count words and sentences: @Count("Known") known, @Count("Reviewing") reviewing, @Count("Learning") learning, @Count("New") new.</p>
 
     <form @onsubmit="Add">
         <div class="two" style="gap:10px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
-            <label>@Learner.LanguageName<input @ref="wordBox" @bind="word" lang="@Learner.Tag" required maxlength="@Card.MaxText" /></label>
-            <label>Pronunciation<input @bind="pronunciation" maxlength="@Card.MaxText" /></label>
-            <label>English<input @bind="english" required maxlength="@Card.MaxText" /></label>
+            <label>English<input @ref="firstBox" @bind="english" required maxlength="@Card.MaxText" /></label>
+            @foreach (var l in Learner.Chosen)
+            {
+                <label>@Languages.Name(l)<input @bind="words[l]" lang="@Languages.Tag(l)" required="@(!Learner.Mixed)" maxlength="@Card.MaxText" /></label>
+                <label>@(l == "bn" ? "Bangla pronunciation" : "Pinyin")<input @bind="sounds[l]" maxlength="@Card.MaxText" /></label>
+            }
+            <label>Kind<select @bind="newKind"><option value="Word">Word</option><option value="Sentence">Phrase or sentence</option></select></label>
+            <label>Module<input @bind="newModule" required list="modules" maxlength="@Card.MaxText" /></label>
         </div>
-        <div class="row"><button class="go" disabled="@busy">Add this card</button><span class="err" role="status">@problem</span></div>
+        <div class="row"><button class="go" disabled="@busy">Add</button><span class="err" role="status">@problem</span></div>
     </form>
 
+    <datalist id="modules">@foreach (var t in Learner.Topics) { <option value="@t"></option> }</datalist>
+
     <div class="filters">
-        <input type="search" aria-label="Search cards" placeholder="Search cards" @bind="search" @bind:event="oninput" @bind:after="() => limit = Page" />
-        <select aria-label="Topic" @bind="topic" @bind:after="() => limit = Page">
-            <option value="">All topics</option>
+        <input type="search" aria-label="Search words" placeholder="Search words" @bind="search" @bind:event="oninput" @bind:after="() => limit = Page" />
+        <select aria-label="Module" @bind="topic" @bind:after="() => limit = Page">
+            <option value="">All modules</option>
             @foreach (var t in Learner.Topics) { <option value="@t">@t</option> }
         </select>
     </div>
 
-    @if (found.Count == 0) { <p class="sub">No cards match. Try another word or topic.</p> }
+    @if (found.Count == 0) { <p class="sub">No words match. Try another search or module.</p> }
     <ul class="list">
         @foreach (var c in found.Take(limit))
         {
             <li @key="c.Id">
-                <span class="w" lang="@Learner.Tag">@c.Word</span>
+                <span class="w" lang="@Languages.Tag(c.Language)">@c.Word</span>
                 <span class="m">@c.English<small>@c.Pronunciation</small></span>
-                <small class="st">@Status(c)</small>
+                <small class="st">@Learner.Status(c)</small>
                 <button aria-label="Edit @c.English" @onclick="() => Edit(c)">Edit</button>
             </li>
         }
@@ -44,16 +51,17 @@
 {
     <Modal OnClose="Close">
         <form @onsubmit="Save">
-            <h2>Edit card</h2>
-            <label>@Learner.LanguageName<input @bind="e.Word" lang="@Learner.Tag" required maxlength="@Card.MaxText" /></label>
+            <h2>Edit</h2>
+            <label>@Languages.Name(editing.Language)<input @bind="e.Word" lang="@Languages.Tag(editing.Language)" required maxlength="@Card.MaxText" /></label>
             <label>Pronunciation<input @bind="e.Pronunciation" maxlength="@Card.MaxText" /></label>
             <label>English<input @bind="e.English" required maxlength="@Card.MaxText" /></label>
-            <label>Topic<input @bind="e.Topic" maxlength="@Card.MaxText" /></label>
+            <label>Kind<select @bind="e.Kind"><option value="Word">Word</option><option value="Sentence">Phrase or sentence</option></select></label>
+            <label>Module<input @bind="e.Topic" required list="modules" maxlength="@Card.MaxText" /></label>
             <p class="err" role="status" style="margin:0">@editProblem</p>
             <div class="row">
                 <button class="go" disabled="@busy">Save</button>
                 <button type="button" @onclick="Close">Cancel</button>
-                <button type="button" style="margin-left:auto" disabled="@busy" @onclick="Delete">@(sure ? "Delete for good?" : "Delete card")</button>
+                <button type="button" style="margin-left:auto" disabled="@busy" @onclick="Delete">@(sure ? "Delete for good?" : "Delete")</button>
             </div>
         </form>
     </Modal>
@@ -61,26 +69,31 @@
 
 @code {
     const int Page = 100;
-    string word = "", pronunciation = "", english = "", search = "", topic = "", language = "";
+    [SupplyParameterFromQuery] public string? Module { get; set; }
+    readonly Dictionary<string, string> words = Languages.All.ToDictionary(l => l, _ => ""), sounds = Languages.All.ToDictionary(l => l, _ => "");
+    string english = "", search = "", topic = "", choice = "", newModule = "My words";
     string? problem, editProblem;
     int limit = Page;
     bool busy, sure;
-    ElementReference wordBox;
+    ElementReference firstBox;
     Card? editing;
-    (string Word, string Pronunciation, string English, string Topic) e;
+    (string Word, string Pronunciation, string English, string Topic, CardKind Kind) e;
+    CardKind newKind;
 
-    List<Card> all => [.. Learner.InLanguage];
+    List<Card> all => [.. Learner.InChoice];
     List<Card> found => [.. all.Where(Matches)];
 
     protected override void OnInitialized()
     {
-        language = Learner.Language;
+        choice = Learner.Choice;
+        if (Module is not null && Learner.Topics.Contains(Module)) topic = newModule = Module;
         Learner.Changed += Update;
     }
 
     void Update()
     {
-        if (language != Learner.Language) (language, search, topic, limit, problem) = (Learner.Language, "", "", Page, null);
+        if (choice != Learner.Choice) (choice, limit, problem) = (Learner.Choice, Page, null);
+        if (topic != "" && !Learner.Topics.Contains(topic)) topic = "";
         StateHasChanged();
     }
 
@@ -93,30 +106,29 @@
                 || sound != "" && Answers.Flatten(c.Pronunciation).Contains(sound));
     }
 
-    int Count(string status) => all.Count(c => Status(c) == status);
-    static string Status(Card c) => c.Progress switch
-    {
-        { State: CardState.New } => "New",
-        { State: CardState.Learning } => "Learning",
-        { IntervalDays: >= 21 } => "Known",
-        _ => "Reviewing"
-    };
-
+    int Count(string status) => all.Count(c => Learner.Status(c) == status);
     async Task Add()
     {
+        var filled = Learner.Chosen.Where(l => words[l].Trim() != "").ToList();
+        if (filled.Count == 0) { problem = "Fill in the Bangla, the Mandarin, or both."; return; }
+
+        // Join an existing meaning in the same module, so that the other language can be added later.
+        var twin = Learner.Cards.FirstOrDefault(c => c.Meaning != "" && c.Topic == newModule.Trim() && c.Kind == newKind && c.English.Equals(english.Trim(), StringComparison.OrdinalIgnoreCase));
+        var meaning = twin?.Meaning ?? $"own-{Guid.NewGuid():N}";
         busy = true;
-        problem = await Learner.AddAsync(new(Learner.Language, "My cards", word, pronunciation, english));
+        problem = await Learner.AddAsync([.. filled.Select(l => new CardText(l, newModule, words[l], sounds[l], english, Kind: newKind, Meaning: meaning))]);
         busy = false;
         if (problem is not null) return;
-        word = pronunciation = english = "";
-        Learner.Say("Card added.", 3);
-        await wordBox.FocusAsync();
+        english = "";
+        foreach (var l in Languages.All) words[l] = sounds[l] = "";
+        Learner.Say("Added.", 3);
+        await firstBox.FocusAsync();
     }
 
-    void Edit(Card c) => (editing, e, editProblem, sure) = (c, (c.Word, c.Pronunciation, c.English, c.Topic), null, false);
+    void Edit(Card c) => (editing, e, editProblem, sure) = (c, (c.Word, c.Pronunciation, c.English, c.Topic, c.Kind), null, false);
     void Close() => editing = null;
 
-    async Task Save() => await Finish(Learner.EditAsync(editing!, new(editing!.Language, e.Topic, e.Word, e.Pronunciation, e.English, editing.Example, editing.ExampleEnglish)));
+    async Task Save() => await Finish(Learner.EditAsync(editing!, new(editing!.Language, e.Topic, e.Word, e.Pronunciation, e.English, editing.Example, editing.ExampleEnglish, e.Kind)));
 
     async Task Delete()
     {

@@ -12,14 +12,20 @@ public static class Api
 
         api.MapGet("/cards", (AppDb db) => db.Cards.AsNoTracking().ToListAsync());
 
-        api.MapPost("/cards", async (CardText text, AppDb db, TimeProvider time) =>
+        // Several at once, because one meaning can come in more than one language.
+        api.MapPost("/cards", async (CardText[] texts, AppDb db, TimeProvider time) =>
         {
-            if (Problem(text) is { } problem) return Results.BadRequest(problem);
-            var card = new Card { Id = Guid.CreateVersion7(), AddedUtc = time.GetUtcNow().UtcDateTime };
-            Apply(card, text);
-            db.Cards.Add(card);
+            if (texts.Length is 0 or > 10) return Results.BadRequest("Add between 1 and 10 cards at a time.");
+            if (texts.Select(Problem).FirstOrDefault(p => p is not null) is { } problem) return Results.BadRequest(problem);
+            var cards = texts.Select((text, i) =>
+            {
+                var card = new Card { Id = Guid.CreateVersion7(), AddedUtc = time.GetUtcNow().UtcDateTime, Position = i, Meaning = text.Meaning };
+                Apply(card, text);
+                return card;
+            }).ToList();
+            db.Cards.AddRange(cards);
             await db.SaveChangesAsync();
-            return Results.Ok(card);
+            return Results.Ok(cards);
         });
 
         api.MapPut("/cards/{id:guid}", async (Guid id, EditCard edit, AppDb db) =>
@@ -63,12 +69,16 @@ public static class Api
         (card.Language, card.Topic, card.Word) = (t.Language, t.Topic.Trim(), t.Word.Trim());
         (card.Pronunciation, card.English) = (t.Pronunciation.Trim(), t.English.Trim());
         (card.Example, card.ExampleEnglish) = (t.Example.Trim(), t.ExampleEnglish.Trim());
+        card.Kind = t.Kind;
     }
 
-    static string? Problem(CardText t) =>
-        t.Language is not ("bn" or "zh") ? "The language must be bn or zh."
+    static string? Problem(CardText? t) =>
+        t is null ? "A card is missing."
+        : t.Language is not ("bn" or "zh") ? "The language must be bn or zh."
+        : !Enum.IsDefined(t.Kind) ? "A card is a word or a sentence."
         : string.IsNullOrWhiteSpace(t.Word) || string.IsNullOrWhiteSpace(t.English) ? "A card needs a word and its English."
         : new[] { t.Topic, t.Word, t.Pronunciation, t.English }.Any(s => s is null || s.Length > Card.MaxText)
+            || t.Meaning is null || t.Meaning.Length > Card.MaxMeaning
             || new[] { t.Example, t.ExampleEnglish }.Any(s => s is null || s.Length > Card.MaxExample) ? "Some text is missing or too long."
         : null;
 

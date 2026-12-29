@@ -1,0 +1,118 @@
+@inject Learner Learner
+
+@* What is being asked, front or back: one card, or the same meaning in both languages. Study and Review share it. *@
+<div class="card">
+    @if (Label != "") { <div class="ex">@Label</div> }
+    @if (Cards.Count == 1 && Learner.Mixed) { <div class="lang">@Languages.Name(First.Language)</div> }
+
+    @if (!Shown)
+    {
+        @switch (Mode)
+        {
+            case StudyMode.Recognise: @Word(First) break;
+            case StudyMode.Listen:
+                <div class="en">What do you hear?</div>
+                <button @onclick="() => Learner.Speak(First)">Play again</button>
+                break;
+            default:
+                <div class="en">@(SameEnglish ? First.English : "Say each of these")</div>
+                break;
+        }
+        @if (Mode == StudyMode.Type)
+        {
+            <form id="answerform" @onsubmit="OnReveal">
+                <div class="@(Cards.Count > 1 ? "sides" : null)">
+                    @for (var i = 0; i < Cards.Count; i++)
+                    {
+                        var n = i;
+                        var c = Cards[i];
+                        <div>
+                            @if (Cards.Count > 1) { <div class="lang">@Prompt(c)</div> }
+                            <input @ref="inputs[n]" value="@typed[n]" @oninput="e => typed[n] = e.Value?.ToString() ?? string.Empty" lang="@Languages.Tag(c.Language)" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="@($"Your answer in {Languages.Name(c.Language)}")" placeholder="@(c.Language == "bn" ? "Bangla or romanised" : "Characters or pinyin")" />
+                        </div>
+                    }
+                </div>
+                <button hidden></button>
+            </form>
+        }
+        else if (Cards.Count > 1)
+        {
+            <div class="sides">@foreach (var c in Cards) { <div class="side lang">@Prompt(c)</div> }</div>
+        }
+    }
+    else if (Cards.Count == 1)
+    {
+        @if (Mode == StudyMode.Recognise) { @Word(First) <hr /> @Pronunciation(First) @English }
+        else { @English <hr /> @Word(First) @Pronunciation(First) }
+        @Verdict(0)
+        @if (First.Example != "") { <p class="ex" lang="@Languages.Tag(First.Language)">@First.Example</p> <p class="ex">@First.ExampleEnglish</p> }
+        @if (Learner.CanSay(First.Language)) { <div class="row center"><button @onclick="() => Learner.Speak(First)">Listen</button></div> }
+    }
+    else
+    {
+        @if (SameEnglish) { @English }
+        <div class="sides">
+            @for (var i = 0; i < Cards.Count; i++)
+            {
+                var c = Cards[i];
+                <div class="side @(i == Active ? "on" : null)">
+                    <div class="lang">@Prompt(c)</div>
+                    @Word(c) @Pronunciation(c) @Verdict(i)
+                    @if (Learner.CanSay(c.Language)) { <button @onclick="() => Learner.Speak(c)">Listen</button> }
+                </div>
+            }
+        </div>
+    }
+    @if (Shown && First.Note != "") { <p class="note">@First.Note</p> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Card> Cards { get; set; } = [];
+    /// <summary>Which of the cards is being graded.</summary>
+    [Parameter] public int Active { get; set; }
+    [Parameter] public StudyMode Mode { get; set; }
+    [Parameter] public bool Shown { get; set; }
+    [Parameter] public string Label { get; set; } = "";
+    /// <summary>Goes up each time something is asked, so the same word asked twice still starts empty.</summary>
+    [Parameter] public int Turn { get; set; }
+    [Parameter] public EventCallback OnReveal { get; set; }
+
+    int turn = -1;
+    string[] typed = [];
+    ElementReference[] inputs = [];
+    bool focus;
+
+    Card First => Cards[0];
+    bool SameEnglish => Cards.All(c => c.English == First.English);
+    string Prompt(Card c) => SameEnglish ? Languages.Name(c.Language) : $"{Languages.Name(c.Language)}: {c.English}";
+
+    RenderFragment English => @<div class="en">@First.English</div>;
+    RenderFragment Word(Card c) => @<div class="big @(c.Word.EnumerateRunes().Count() > 6 ? "long" : "")" lang="@Languages.Tag(c.Language)">@c.Word</div>;
+    RenderFragment Pronunciation(Card c) => @<div class="rom">@c.Pronunciation</div>;
+    RenderFragment Verdict(int i) => @<text>
+        @if (typed[i].Trim() != "")
+        {
+            <p class="ex">@(Answers.Check(typed[i], Cards[i]) switch
+            {
+                AnswerMatch.Script => "You wrote it exactly.",
+                AnswerMatch.Sound => "Right sound. Now try it in the script.",
+                _ => "You wrote: " + typed[i].Trim()
+            })</p>
+        }
+    </text>;
+
+    protected override void OnParametersSet()
+    {
+        if (turn == Turn) return;
+        (turn, focus) = (Turn, true);
+        typed = [.. Cards.Select(_ => "")];
+        inputs = new ElementReference[Cards.Count];
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focus) return;
+        focus = false;
+        if (Mode == StudyMode.Type && !Shown) await inputs[0].FocusAsync();
+    }
+}

@@ -44,5 +44,17 @@ public static class Scheduler
         return Review(Math.Max(p.IntervalDays + atLeast, Round(p.IntervalDays * factor)));
     }
 
+    /// <summary>For a word the learner knew before using the app: checked on in three weeks or more.</summary>
+    /// <param name="index">The card's place among those marked together, to spread their checks over two weeks.</param>
+    public static Progress AlreadyKnown(DateOnly today, int index = 0)
+    {
+        var days = 21 + index % 14;
+        // Dated yesterday, so that it does not use up today's new cards.
+        return new() { State = CardState.Review, IntervalDays = days, Repetitions = 1, FirstStudied = today.AddDays(-1), DueOn = today.AddDays(days) };
+    }
+
+    /// <summary>Whether a card already started should be asked now.</summary>
+    public static bool IsDue(Progress p, DateTime nowUtc, DateOnly today) => p.DueAtUtc <= nowUtc || p.DueOn <= today;
+
     static int Round(double days) => (int)Math.Round(days, MidpointRounding.AwayFromZero);
 }

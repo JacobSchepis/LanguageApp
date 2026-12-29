@@ -1,18 +1,21 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject Learner Learner
+@inject NavigationManager Navigation
 
 <header>
     <h1>Bangla and Mandarin</h1>
     <div class="langs" role="group" aria-label="Language">
-        <button lang="bn" aria-pressed="@Pressed("bn")" @onclick='() => Learner.SetLanguage("bn")'>বাংলা</button>
-        <button lang="zh-CN" aria-pressed="@Pressed("zh")" @onclick='() => Learner.SetLanguage("zh")'>中文</button>
+        <button lang="bn" aria-pressed="@Pressed("bn")" @onclick='() => Learner.Choose("bn")'>বাংলা</button>
+        <button lang="zh-CN" aria-pressed="@Pressed("zh")" @onclick='() => Learner.Choose("zh")'>中文</button>
+        <button aria-pressed="@Pressed(Languages.Both)" @onclick="() => Learner.Choose(Languages.Both)">Both</button>
     </div>
     <button class="plain" disabled="@(!Learner.Ready)" @onclick="OpenSettings">Settings</button>
 </header>
 <nav aria-label="Sections">
-    <NavLink href="" Match="NavLinkMatch.All">Study</NavLink>
-    <NavLink href="cards">Cards</NavLink>
+    <NavLink href="" Match="NavLinkMatch.All">Modules</NavLink>
+    <NavLink href="study">Study</NavLink>
+    <NavLink href="cards">All words</NavLink>
 </nav>
 <p id="note" role="status" hidden="@(Learner.Note == "")">@Learner.Note</p>
 <main id="main">
@@ -39,11 +42,12 @@
     int? perDay;
     string? problem;
 
-    string Pressed(string language) => Learner.Language == language ? "true" : "false";
+    string Pressed(string choice) => Learner.Choice == choice ? "true" : "false";
 
     protected override Task OnInitializedAsync()
     {
         Learner.Changed += Redraw;
+        Navigation.LocationChanged += Moved;
         return Learner.StartAsync();
     }
 
@@ -57,5 +61,7 @@
         if (problem is null) Close();
     }
 
-    public void Dispose() => Learner.Changed -= Redraw;
+    void Moved(object? sender, LocationChangedEventArgs e) => Learner.ScrollToTop();
+
+    public void Dispose() { Learner.Changed -= Redraw; Navigation.LocationChanged -= Moved; }
 }

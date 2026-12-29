@@ -4,6 +4,8 @@
 :root[data-lang=zh]{--field:light-dark(#1b45b4,#0e2563);--deep:light-dark(#123289,#091a47);--pop:#fff;--popink:#123289;
  --paper:light-dark(#fff,#121829);--ink:light-dark(#0f1b3d,#eaf0ff);--soft:light-dark(#4c5b85,#a5b3d9);--line:light-dark(#d0dbf5,#2e3a5c);--tint:light-dark(#edf2ff,#1b2440);--mark:light-dark(#1b45b4,#94b2ff);
  --pat:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='32' fill='none' stroke='%23fff' stroke-opacity='.13' stroke-width='2'%3E%3Cpath d='M0 32a32 32 0 0 1 64 0M11 32a21 21 0 0 1 42 0M22 32a10 10 0 0 1 20 0M-32 16a32 32 0 0 1 64 0M32 16a32 32 0 0 1 64 0'/%3E%3C/svg%3E")}
+:root[data-lang=both]{--field:light-dark(#0b6b5a,#063b32);--deep:light-dark(#074c40,#042820);--pop:#ffc93c;--popink:#3a2500;
+ --paper:light-dark(#fff,#101c19);--ink:light-dark(#0c2620,#e8f6f2);--soft:light-dark(#47665e,#a3c4bb);--line:light-dark(#cbe3dc,#2a433c);--tint:light-dark(#e9f5f1,#182b26);--mark:light-dark(#0b6b5a,#6fd6bf)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -108,3 +110,42 @@ dialog::backdrop{background:#0009}
 header~.boot{display:none}
 #blazor-error-ui{display:none;position:fixed;inset:auto 0 0;padding:14px max(16px,4vw);background:var(--pop);color:var(--popink);z-index:9}
 #blazor-error-ui .dismiss{cursor:pointer;float:right}
+/* modules */
+main .sheetlike a:not(.btn,.path a){color:var(--mark)}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:6px 16px;border-radius:10px;background:var(--tint);color:var(--ink);text-decoration:none}
+.btn.go{background:var(--field);color:#fff}
+.pathpage{max-width:720px}
+.path{list-style:none;margin:22px 0 0;padding:0}
+.path li{position:relative;padding-bottom:14px}
+.path:not(.own) li:not(:last-child)::before{content:"";position:absolute;left:39px;top:40px;bottom:-26px;border-left:4px dotted var(--line)}
+.path a{position:relative;display:flex;align-items:center;gap:16px;padding:12px;border-radius:18px;color:var(--ink);text-decoration:none}
+.path a:hover{background:var(--tint)}
+.node{flex:none;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;font-size:23px;font-weight:700;background:var(--paper);border:3px solid var(--line);color:var(--soft)}
+.finished .node{background:var(--tint);border-color:var(--mark);color:var(--mark)}
+.path .next a{background:var(--tint)}
+.next .node{background:var(--field);border-color:var(--mark);color:#fff}
+.about{display:grid;gap:2px}
+.about b{font-size:20px;line-height:1.2}.about span{font-size:17px;color:var(--mark)}.about small{font-size:15px;color:var(--soft)}
+.own a{background:var(--tint)}
+.listhead{justify-content:space-between;margin:26px 0 8px}.listhead h3{margin:0}
+.list.long .w{flex-basis:46%;font-size:20px}
+/* both languages at once */
+.lang{font-size:14px;font-weight:600;color:var(--soft)}
+.sides{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));width:100%}
+.side{padding:12px;border:2px solid var(--line);border-radius:16px}
+.side.on{border-color:var(--mark)}
+.side .big{font-size:clamp(30px,6vw,54px)}
+.side input{max-width:none}
+#answerform{width:100%;justify-items:center}
+.note{max-width:52ch;margin:12px 0 0;padding:10px 14px;border-radius:12px;background:var(--tint);color:var(--ink);font-size:16px;text-align:start}
+.gradefor{color:#fff;margin:0;text-align:center;font-weight:600}
+.entry{display:grid;gap:6px 16px;align-items:start;padding:12px 0;border-top:1px solid var(--line)}
+.entries{list-style:none;margin:0;padding:0}
+.entry.one{grid-template-columns:1fr 1fr}.entry.two{grid-template-columns:3fr 4fr 4fr}
+.entry .en{font-size:17px;font-weight:400}.entry .w{display:block;font-size:23px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.entry small{display:block;color:var(--soft);font-size:15px}
+.entry .word+.word{margin-top:10px}
+.entry .say{min-height:36px;padding:2px 12px;margin-top:4px;font-size:15px}
+.entry .diff{grid-column:1/-1;margin:0;color:var(--soft);font-size:15px;max-width:70ch}
+.entries.long .w{font-size:20px}
+@media(max-width:620px){.langs button{padding-inline:10px}.entry.two .w{font-size:20px}.entries.long .entry.two{grid-template-columns:1fr 1fr}.entries.long .entry.two .en{grid-column:1/-1}}

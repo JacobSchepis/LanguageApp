@@ -25,4 +25,5 @@ export function speak(text, lang) {
   u.voice = voice; u.lang = voice.lang; u.rate = .85;
   synth.speak(u);
 }
+export const scrollToTop = () => document.getElementById('main')?.scrollTo(0, 0);
 export const showModal = dialog => dialog.showModal();

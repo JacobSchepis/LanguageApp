@@ -44,9 +44,22 @@ namespace LanguageApp.Data.Migrations
                     b.Property<bool>("IsStarter")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Language")
                         .IsRequired()
                         .HasMaxLength(2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Meaning")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(1000)
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Position")
@@ -111,6 +124,9 @@ namespace LanguageApp.Data.Migrations
             modelBuilder.Entity("LanguageApp.Core.LearnerSettings", b =>
                 {
                     b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ContentVersion")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("NewCardsPerDay")

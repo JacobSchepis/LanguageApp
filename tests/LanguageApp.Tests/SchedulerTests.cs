@@ -93,6 +93,25 @@ public class SchedulerTests
     }
 
     [Fact]
+    public void Words_known_beforehand_are_checked_in_three_to_five_weeks()
+    {
+        IsReview(Scheduler.AlreadyKnown(Today), 21);
+        IsReview(Scheduler.AlreadyKnown(Today, 13), 34);
+        IsReview(Scheduler.AlreadyKnown(Today, 14), 21);
+        Assert.NotEqual(Today, Scheduler.AlreadyKnown(Today).FirstStudied);     // leaves today's new cards alone
+    }
+
+    [Fact]
+    public void Due_means_now_for_learning_and_today_for_review()
+    {
+        Assert.True(Scheduler.IsDue(Learning(0), Now, Today));
+        Assert.False(Scheduler.IsDue(Learning(0), Now.AddMinutes(-1), Today));
+        Assert.True(Scheduler.IsDue(Review(3), Now, Today));
+        Assert.False(Scheduler.IsDue(Review(3), Now, Today.AddDays(-1)));
+        Assert.False(Scheduler.IsDue(Progress.None, Now, Today));
+    }
+
+    [Fact]
     public void The_first_answer_is_dated_with_the_learners_own_day_and_kept()
     {
         var first = Answer(Progress.None, Grade.Good);

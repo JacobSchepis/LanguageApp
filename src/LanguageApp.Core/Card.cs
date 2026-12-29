@@ -2,6 +2,8 @@ namespace LanguageApp.Core;
 
 public enum CardState { New, Learning, Review }
 
+public enum CardKind { Word, Sentence }
+
 public enum Grade { Again, Hard, Good, Easy }
 
 /// <summary>Where one card stands in the learner's schedule. Replaced as a whole, never changed in place.</summary>
@@ -24,13 +26,20 @@ public sealed record Progress
     public DateOnly? DueOn { get; init; }
 }
 
+/// <summary>One word or sentence in one language, with its own progress. Cards that say the same thing share a <see cref="Meaning"/>.</summary>
 public sealed class Card
 {
-    public const int MaxText = 200, MaxExample = 1000;
+    public const int MaxText = 200, MaxExample = 1000, MaxMeaning = 60;
 
     public Guid Id { get; set; }
     /// <summary>"bn" or "zh".</summary>
     public string Language { get; set; } = "";
+    /// <summary>What the card says, whichever language it says it in: "dog" links কুকুর and 狗. Empty when it stands alone.</summary>
+    public string Meaning { get; set; } = "";
+    /// <summary>How the languages differ here, in grammar or custom.</summary>
+    public string Note { get; set; } = "";
+    public CardKind Kind { get; set; }
+    /// <summary>The name of the module the card is in.</summary>
     public string Topic { get; set; } = "";
     public string Word { get; set; } = "";
     public string Pronunciation { get; set; } = "";
@@ -46,9 +55,9 @@ public sealed class Card
     public int Version { get; set; }
 }
 
-/// <summary>The parts of a card the learner can type.</summary>
+/// <summary>The parts of a card the learner can type. Meaning only counts for a new card.</summary>
 public sealed record CardText(string Language, string Topic, string Word, string Pronunciation, string English,
-    string Example = "", string ExampleEnglish = "");
+    string Example = "", string ExampleEnglish = "", CardKind Kind = CardKind.Word, string Meaning = "");
 
 public sealed record EditCard(CardText Text, int Version);
 
@@ -61,4 +70,6 @@ public sealed class LearnerSettings
     public int Id { get; set; } = 1;
     /// <summary>For each language separately.</summary>
     public int NewCardsPerDay { get; set; } = 10;
+    /// <summary>Which edition of the starter cards this database has. Kept by the server.</summary>
+    public int ContentVersion { get; set; }
 }

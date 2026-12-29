@@ -12,7 +12,7 @@ public class StudyQueueTests
     { Id = Guid.NewGuid(), Word = word, Language = language, Topic = topic, IsStarter = !own, Position = position++, AddedUtc = Now.AddMinutes(added), Progress = p ?? Progress.None };
     static Progress Learning(int dueInMinutes) => new() { State = CardState.Learning, Repetitions = 1, FirstStudied = Today.AddDays(-1), DueAtUtc = Now.AddMinutes(dueInMinutes) };
     static Progress Review(int dueInDays, int firstDaysAgo = 9) => new() { State = CardState.Review, Repetitions = 1, IntervalDays = 3, FirstStudied = Today.AddDays(-firstDaysAgo), DueOn = Today.AddDays(dueInDays) };
-    static StudyQueue Queue(IEnumerable<Card> cards, int allowance = 10, string topic = "") => StudyQueue.Build(cards, "bn", topic, allowance, Now, Today);
+    static StudyQueue Queue(IEnumerable<Card> cards, int allowance = 10, string topic = "") => StudyQueue.Build(cards, ["bn"], topic, _ => allowance, Now, Today);
 
     [Fact]
     public void Cards_come_in_the_agreed_order()
@@ -63,5 +63,32 @@ public class StudyQueueTests
         List<Card> cards = [Make("a", Learning(0), topic: "People"), Make("b", Review(0), language: "zh"), Make("c")];
         var q = Queue(cards, topic: "Food");
         Assert.Equal(("c", 0), (q.Next?.Word, q.ToReview));
+    }
+
+    static StudyQueue Mixed(IEnumerable<Card> cards, int bangla, int mandarin) => StudyQueue.Build(cards, ["bn", "zh"], "", l => l == "bn" ? bangla : mandarin, Now, Today);
+
+    [Fact]
+    public void Languages_can_be_mixed_and_each_keeps_its_own_allowance()
+    {
+        List<Card> cards = [Make("bn 1"), Make("zh 1", language: "zh"), Make("bn 2"), Make("zh 2", language: "zh"), Make("zh done", Review(4, firstDaysAgo: 0), language: "zh")];
+        Assert.Equal("bn 1", Mixed(cards, 1, 2).Next?.Word);
+        Assert.Equal("zh 1", Mixed(cards, 0, 2).Next?.Word);
+        Assert.Equal((2, 4), (Mixed(cards, 1, 2).NewToday, Mixed(cards, 1, 2).NewLeft));     // one Mandarin card was already started today
+        Assert.Null(Mixed(cards, 0, 1).Next);
+    }
+
+    [Fact]
+    public void Partners_say_the_same_in_another_language()
+    {
+        Card With(Card c, string meaning) { c.Meaning = meaning; return c; }
+        var brother = With(Make("ভাই"), "brother");
+        var older = With(Make("哥哥", language: "zh"), "brother");
+        var younger = With(Make("弟弟", language: "zh"), "brother");
+        var sister = With(Make("姐姐", language: "zh"), "sister");
+        var alone = Make("alone");
+        Card[] all = [younger, sister, older, brother, alone, Make("alone too", language: "zh")];
+        Assert.Equal([brother, older, younger], StudyQueue.WithPartners(brother, all));
+        Assert.Equal([brother, older], StudyQueue.WithPartners(older, all));     // 弟弟 has a turn of its own
+        Assert.Equal([alone], StudyQueue.WithPartners(alone, all));
     }
 }

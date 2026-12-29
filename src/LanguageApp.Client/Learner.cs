@@ -25,20 +25,23 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
     public event Action? Changed;
 
     public bool Ready { get; private set; }
-    public string Language { get; private set; } = "bn";
+    /// <summary>"bn", "zh" or "both".</summary>
+    public string Choice { get; private set; } = "bn";
     public StudyMode Mode { get; private set; }
     public string Note { get; private set; } = "";
     public List<Card> Cards { get; private set; } = [];
     public LearnerSettings Settings { get; private set; } = new();
 
-    public string LanguageName => Language == "bn" ? "Bangla" : "Mandarin";
-    /// <summary>For the HTML lang attribute, which picks the right font and glyphs.</summary>
-    public string Tag => Language == "bn" ? "bn" : "zh-CN";
-    public bool CanSay => browser?.Invoke<bool>("canSay", Language) ?? false;
+    public bool Mixed => Choice == Languages.Both;
+    /// <summary>The languages being learned right now: one, or both.</summary>
+    public string[] Chosen => Mixed ? Languages.All : [Choice];
+    public string ChoiceName => Languages.Name(Choice);
+    public bool CanSay(string language) => browser?.Invoke<bool>("canSay", language) ?? false;
     public DateTime NowUtc => time.GetUtcNow().UtcDateTime;
     public DateOnly Today => DateOnly.FromDateTime(time.GetLocalNow().DateTime);
-    public IEnumerable<Card> InLanguage => StudyQueue.InOrder(Cards.Where(c => c.Language == Language));
-    public IEnumerable<string> Topics => InLanguage.Select(c => c.Topic).Where(t => t != "").Distinct();
+    public IEnumerable<Card> InChoice => StudyQueue.InOrder(Cards.Where(c => Chosen.Contains(c.Language)));
+    public LearningPath Path => LearningPath.Build(Cards, Chosen);
+    public IEnumerable<string> Topics => Path.Modules.Select(m => m.Name);
 
     public async Task StartAsync()
     {
@@ -48,9 +51,9 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
             self = DotNetObjectReference.Create(this);
             browser.InvokeVoid("start", self);
             var prefs = browser.Invoke<Prefs>("load");
-            if (prefs.Language is "bn" or "zh") Language = prefs.Language;
+            if (prefs.Language is Languages.Both || Languages.All.Contains(prefs.Language)) Choice = prefs.Language!;
             if (Enum.IsDefined(prefs.Mode)) Mode = prefs.Mode;
-            browser.InvokeVoid("setLanguage", Language);
+            browser.InvokeVoid("setLanguage", Choice);
         }
         try
         {
@@ -62,18 +65,20 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
         catch (Exception e) when (Offline(e)) { Say("Could not load your cards. Check your connection, then reload."); }
     }
 
-    public void SetLanguage(string language)
+    public void Choose(string choice)
     {
-        Language = language;
-        browser?.InvokeVoid("setLanguage", language);
+        Choice = choice;
+        browser?.InvokeVoid("setLanguage", choice);
         Remember();
         Changed?.Invoke();
     }
 
     public void SetMode(StudyMode mode) { Mode = mode; Remember(); }
-    void Remember() => browser?.InvokeVoid("save", new Prefs(Language, Mode));
+    void Remember() => browser?.InvokeVoid("save", new Prefs(Choice, Mode));
 
-    public void Speak(string text) => browser?.InvokeVoid("speak", text, Language);
+    public void ScrollToTop() => browser?.InvokeVoid("scrollToTop");
+
+    public void Speak(Card card) => browser?.InvokeVoid("speak", card.Word, card.Language);
 
     /// <summary>Shows a message at the top of the page, for good or for a few seconds.</summary>
     public async void Say(string message, int seconds = 0)
@@ -86,14 +91,30 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
         if (mine == notes) { Note = ""; Changed?.Invoke(); }
     }
 
+    /// <summary>How well a word is known, in the learner's terms.</summary>
+    public static string Status(Card c) => c.Progress switch
+    {
+        { State: CardState.New } => "New",
+        { State: CardState.Learning } => "Learning",
+        { IntervalDays: >= 21 } => "Known",
+        _ => "Reviewing"
+    };
+
     // Studying
 
     public Card? Find(Guid id) => Cards.Find(c => c.Id == id);
 
-    public StudyQueue Queue(string topic) =>
-        StudyQueue.Build(Cards, Language, topic, Settings.NewCardsPerDay + extra.GetValueOrDefault((Language, Today)), NowUtc, Today);
+    public StudyQueue Queue(string module) =>
+        StudyQueue.Build(Cards, Chosen, module, l => Settings.NewCardsPerDay + extra.GetValueOrDefault((l, Today)), NowUtc, Today);
 
-    public void LearnMoreToday(int cards) => extra[(Language, Today)] = extra.GetValueOrDefault((Language, Today)) + cards;
+    /// <summary>How to ask a card. A brand-new word is always shown first, and listening needs a voice.</summary>
+    public StudyMode ModeFor(Card card, bool showNew) =>
+        showNew && card.Progress.Repetitions == 0 || Mode == StudyMode.Listen && !CanSay(card.Language) ? StudyMode.Recognise : Mode;
+
+    public void LearnMoreToday(int cards)
+    {
+        foreach (var l in Chosen) extra[(l, Today)] = extra.GetValueOrDefault((l, Today)) + cards;
+    }
 
     public void SetProgress(Card card, Progress progress)
     {
@@ -144,7 +165,7 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
 
     // Cards and settings. Each returns what went wrong, or null.
 
-    public Task<string?> AddAsync(CardText text) => TryAsync(() => http.PostAsJsonAsync("api/cards", text));
+    public Task<string?> AddAsync(List<CardText> texts) => TryAsync(() => http.PostAsJsonAsync("api/cards", texts));
     public Task<string?> EditAsync(Card card, CardText text) => TryAsync(() => http.PutAsJsonAsync($"api/cards/{card.Id}", new EditCard(text, card.Version)));
     public Task<string?> DeleteAsync(Card card) => TryAsync(() => http.DeleteAsync($"api/cards/{card.Id}"));
 

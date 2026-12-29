@@ -1,75 +1,34 @@
-@page "/"
+@page "/study"
 @implements IDisposable
 @inject Learner Learner
 
-<PageTitle>Study @Learner.LanguageName</PageTitle>
+<PageTitle>Study @Learner.ChoiceName</PageTitle>
 
 <div class="study">
     <div class="bar">
-        <div class="seg" role="group" aria-label="How to practise">
-            @foreach (var m in Enum.GetValues<StudyMode>())
-            {
-                var silent = m == StudyMode.Listen && !Learner.CanSay;
-                <button aria-pressed="@(m == Learner.Mode ? "true" : "false")" disabled="@silent" title="@(silent ? "No voice for this language on this device" : null)" @onclick="() => SetMode(m)">@m</button>
-            }
-        </div>
-        <select aria-label="Topic" value="@topic" @onchange="SetTopic">
-            <option value="">All topics</option>
+        <ModePicker OnPick="Next" />
+        <select aria-label="Module" value="@topic" @onchange="SetTopic">
+            <option value="">All modules</option>
             @foreach (var t in Learner.Topics) { <option value="@t">@t</option> }
         </select>
         <span class="counts">@queue.ToReview to review, @queue.NewToday new</span>
     </div>
 
-    @if (card is null)
+    @if (asked.Count == 0)
     {
         <div class="card">
-            <div class="big" lang="@Learner.Tag">@(Learner.Language == "bn" ? "শেষ" : "完成")</div>
+            <div class="big">@foreach (var l in Learner.Chosen) { <span lang="@Languages.Tag(l)">@(l == "bn" ? "শেষ" : "完成") </span> }</div>
             <p class="en">Done for today</p>
-            <p class="ex">@(queue.NewLeft > 0 ? "Your next reviews will be here when they are due." : "You have started every card here. Add more in Cards.")</p>
-            @if (queue.NewLeft > 0) { <div class="row center"><button class="go" @onclick="LearnMore">Learn 5 more</button></div> }
+            <p class="ex">@(queue.NewLeft > 0 ? "Your next reviews will be here when they are due." : "You have started every card here. Add more in All words.")</p>
+            @if (queue.NewLeft > 0) { <div class="row center"><button class="go" @onclick="LearnMore">Learn 5 more@(Learner.Mixed ? " in each language" : "")</button></div> }
         </div>
     }
     else
     {
-        <div class="card">
-            @if (card.Progress.Repetitions == 0) { <div class="ex">New</div> }
-            @if (!shown)
-            {
-                @switch (Mode)
-                {
-                    case StudyMode.Recognise: @Word break;
-                    case StudyMode.Listen:
-                        <div class="en">What do you hear?</div>
-                        <button @onclick="Speak">Play again</button>
-                        break;
-                    default: @English break;
-                }
-                @if (Mode == StudyMode.Type)
-                {
-                    <form id="answerform" @onsubmit="Reveal">
-                        <input @ref="answer" @bind="typed" @bind:event="oninput" lang="@Learner.Tag" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your answer" placeholder="@(Learner.Language == "bn" ? "Bangla or romanised" : "Characters or pinyin")" />
-                    </form>
-                }
-            }
-            else
-            {
-                @if (Mode == StudyMode.Recognise) { @Word <hr /> @Pronunciation @English }
-                else { @English <hr /> @Word @Pronunciation }
-                @if (typed.Trim() != "")
-                {
-                    <p class="ex">@(Answers.Check(typed, card) switch
-                    {
-                        AnswerMatch.Script => "You wrote it exactly.",
-                        AnswerMatch.Sound => "Right sound. Now try it in the script.",
-                        _ => "You wrote: " + typed.Trim()
-                    })</p>
-                }
-                @if (card.Example != "") { <p class="ex" lang="@Learner.Tag">@card.Example</p> <p class="ex">@card.ExampleEnglish</p> }
-                @if (Learner.CanSay) { <div class="row center"><button @onclick="Speak">Listen</button></div> }
-            }
-        </div>
+        <CardFace Cards="asked" Active="active" Mode="Mode" Shown="shown" Turn="turn" Label="@(IsNew ? "New" : "")" OnReveal="Reveal" />
         @if (shown)
         {
+            @if (asked.Count > 1) { <p class="gradefor" role="status">How was the @Languages.Name(Current.Language)?</p> }
             <div class="grades">
                 @foreach (var g in Enum.GetValues<Grade>())
                 {
@@ -82,53 +41,58 @@
             <button class="show" data-key="space" @onclick="Reveal">@(Mode == StudyMode.Type ? "Check" : "Show answer")</button>
         }
     }
-    @if (undo is not null) { <div class="under"><button class="plain" data-key="z" @onclick="Undo">Undo last answer</button></div> }
+    <div class="under">
+        @if (undo is not null) { <button class="plain" data-key="z" @onclick="Undo">Undo last answer</button> }
+        @if (asked.Count > 0 && IsNew) { <button class="plain" style="margin-left:auto" @onclick="Know">I already know this</button> }
+    </div>
 </div>
 
 @code {
-    string language = "", topic = "", typed = "";
+    /// <summary>From the address: the module to study, or nothing for all of them.</summary>
+    [SupplyParameterFromQuery] public string? Module { get; set; }
+
+    string choice = "", topic = "";
+    string? module;
+    int turn, active;
+    bool shown;
     StudyQueue queue = new(null, 0, 0, 0);
-    Card? card;
-    Progress? asked;     // the card's progress when it was picked, to notice changes from another device
-    bool shown, focusAnswer;
+    List<Card> asked = [];         // one card, or the same meaning in both languages
+    List<Progress> known = [];     // their progress as this page last saw it, to notice changes from another device
     (Guid Id, Progress Was)? undo;
-    ElementReference answer;
     Timer? timer;
 
-    // A brand-new word is always shown first, and listening needs a voice.
-    StudyMode Mode => card is { Progress.Repetitions: 0 } || Learner.Mode == StudyMode.Listen && !Learner.CanSay ? StudyMode.Recognise : Learner.Mode;
-
-    RenderFragment Word => @<div class="big @(card!.Word.EnumerateRunes().Count() > 6 ? "long" : "")" lang="@Learner.Tag">@card.Word</div>;
-    RenderFragment English => @<div class="en">@card!.English</div>;
-    RenderFragment Pronunciation => @<div class="rom">@card!.Pronunciation</div>;
+    Card Current => asked[active];
+    bool IsNew => Current.Progress.Repetitions == 0;
+    StudyMode Mode => Learner.ModeFor(asked[0], showNew: true);
 
     protected override void OnInitialized()
     {
-        language = Learner.Language;
+        choice = Learner.Choice;
         Learner.Changed += Update;
-        timer = new(_ => InvokeAsync(() => { if (card is null) Update(); }), null, 30_000, 30_000);
+        timer = new(_ => InvokeAsync(() => { if (asked.Count == 0) Update(); }), null, 30_000, 30_000);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (turn > 0 && module == Module) return;
+        module = Module;
+        topic = Module ?? "";
         Next();
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!focusAnswer) return;
-        focusAnswer = false;
-        if (Mode == StudyMode.Type && card is not null && !shown) await answer.FocusAsync();
-    }
-
-    /// <summary>Something changed elsewhere. Keep the card on screen unless it is out of date.</summary>
+    /// <summary>Something changed elsewhere. Keep what is on screen unless it is out of date.</summary>
     void Update()
     {
-        if (language != Learner.Language)
+        var latest = asked.Select(c => Learner.Find(c.Id)).OfType<Card>().ToList();
+        if (choice != Learner.Choice)
         {
-            (language, topic, undo) = (Learner.Language, "", null);
+            (choice, undo) = (Learner.Choice, null);
             Next();
         }
-        else if (card is null || Learner.Find(card.Id) is not { } latest || latest.Progress != asked) Next();
+        else if (asked.Count == 0 || !latest.Select(c => c.Progress).SequenceEqual(known)) Next();
         else
         {
-            card = latest;
+            asked = latest;
             queue = Learner.Queue(topic);
         }
         StateHasChanged();
@@ -137,28 +101,47 @@
     void Next()
     {
         if (topic != "" && !Learner.Topics.Contains(topic)) topic = "";
-        (shown, typed, focusAnswer) = (false, "", true);
         queue = Learner.Queue(topic);
-        card = queue.Next;
-        asked = card?.Progress;
-        if (card is not null && Mode == StudyMode.Listen) Speak();
+        if (queue.Next is not { } card) Ask([]);
+        else if (Learner.ModeFor(card, showNew: true) is StudyMode.Recall or StudyMode.Type)
+        {
+            // From the English, both languages can be asked at once if both are due.
+            var (now, today) = (Learner.NowUtc, Learner.Today);
+            Ask(StudyQueue.WithPartners(card, Learner.InChoice.Where(c => Scheduler.IsDue(c.Progress, now, today))));
+        }
+        else Ask([card]);
+        if (asked.Count > 0 && Mode == StudyMode.Listen) Learner.Speak(asked[0]);
     }
 
-    void Speak() => Learner.Speak(card!.Word);
+    void Ask(List<Card> cards)
+    {
+        (asked, active, shown) = (cards, 0, false);
+        known = [.. cards.Select(c => c.Progress)];
+        turn++;
+    }
 
     void Reveal()
     {
-        if (card is null || shown) return;
+        if (asked.Count == 0 || shown) return;
         shown = true;
-        if (Mode != StudyMode.Listen) Speak();
+        if (Mode != StudyMode.Listen && asked.Count == 1) Learner.Speak(asked[0]);
     }
 
     void Answer(Grade grade)
     {
-        if (card is null || !shown) return;
-        undo = (card.Id, card.Progress);
-        Learner.SetProgress(card, Scheduler.Answer(card.Progress, grade, Learner.NowUtc, Learner.Today));
-        Next();
+        if (asked.Count == 0 || !shown) return;
+        Save(Scheduler.Answer(Current.Progress, grade, Learner.NowUtc, Learner.Today));
+    }
+
+    void Know() => Save(Scheduler.AlreadyKnown(Learner.Today));
+
+    void Save(Progress progress)
+    {
+        undo = (Current.Id, Current.Progress);
+        Learner.SetProgress(Current, progress);
+        known[active] = progress;
+        if (active + 1 < asked.Count) active++;
+        else Next();
     }
 
     void Undo()
@@ -167,11 +150,11 @@
         undo = null;
         if (Learner.Find(last.Id) is not { } again) return;
         Learner.SetProgress(again, last.Was);
-        (card, asked, shown, typed) = (again, last.Was, true, "");
+        Ask([again]);
+        shown = true;
         queue = Learner.Queue(topic);
     }
 
-    void SetMode(StudyMode mode) { Learner.SetMode(mode); Next(); }
     void SetTopic(ChangeEventArgs e) { topic = e.Value?.ToString() ?? ""; Next(); }
     void LearnMore() { Learner.LearnMoreToday(5); Next(); }
 
@@ -179,7 +162,7 @@
     string Wait(Grade grade)
     {
         var now = Learner.NowUtc;
-        var p = Scheduler.Answer(card!.Progress, grade, now, Learner.Today);
+        var p = Scheduler.Answer(Current.Progress, grade, now, Learner.Today);
         return p.DueAtUtc is { } due ? $"{(due - now).TotalMinutes:0} min"
             : p.IntervalDays == 1 ? "1 day"
             : p.IntervalDays < 60 ? $"{p.IntervalDays} days"

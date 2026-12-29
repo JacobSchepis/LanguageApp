@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using LanguageApp.Core;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,27 +7,52 @@ namespace LanguageApp.Data;
 
 public static class Starter
 {
-    record StarterCard(string Language, string Topic, string Word, string Pronunciation, string English);
+    /// <summary>Raise this when starter-cards.json gains cards or moves them, and give new cards "since" with the new number.</summary>
+    const int Edition = 3;
+
+    /// <summary>One meaning, with its cards in every language.</summary>
+    record StarterMeaning(string Id, string Module, CardKind Kind, string English, StarterCard[] Cards, string Note = "");
+
+    /// <param name="English">Only when it differs from the meaning's, as "older brother" does from "brother".</param>
+    /// <param name="Was">The English of earlier editions, if it was changed.</param>
+    record StarterCard(string Language, string Word, string Pronunciation, string? English = null, string? Was = null, int Since = 1);
+
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     /// <summary>
-    /// Brings the database up to date and fills it the first time only. The settings row marks that as done,
-    /// so starter cards the learner edits or deletes stay that way.
+    /// Brings the database and its starter cards up to date. Progress is kept, only cards newer than the database are added,
+    /// and starter cards the learner has deleted or reworded are left alone.
     /// </summary>
     public static async Task PrepareAsync(AppDb db, TimeProvider time)
     {
         await db.Database.MigrateAsync();
-        if (await db.Settings.AnyAsync()) return;
+        var settings = await db.Settings.SingleOrDefaultAsync();
+        if (settings is null) db.Settings.Add(settings = new());
+        if (settings.ContentVersion >= Edition) return;
 
         await using var file = typeof(Starter).Assembly.GetManifestResourceStream("starter-cards.json")!;
-        var cards = (await JsonSerializer.DeserializeAsync<StarterCard[]>(file, JsonSerializerOptions.Web))!;
+        var meanings = (await JsonSerializer.DeserializeAsync<StarterMeaning[]>(file, Json))!;
+        var present = (await db.Cards.Where(c => c.IsStarter).ToListAsync()).ToLookup(c => (c.Language, c.Word));
         var added = time.GetUtcNow().UtcDateTime;
-        db.Cards.AddRange(cards.Select((c, i) => new Card
+        foreach (var (position, (m, s)) in meanings.SelectMany(m => m.Cards.Select(c => (m, c))).Index())
         {
-            Id = Guid.CreateVersion7(),
-            Language = c.Language, Topic = c.Topic, Word = c.Word, Pronunciation = c.Pronunciation, English = c.English,
-            IsStarter = true, Position = i, AddedUtc = added
-        }));
-        db.Settings.Add(new LearnerSettings());
+            var known = present[(s.Language, s.Word)].FirstOrDefault();
+            if (known is not null)
+            {
+                (known.Topic, known.Kind, known.Position, known.Meaning, known.Note) = (m.Module, m.Kind, position, m.Id, m.Note);
+                if (known.English == s.Was) known.English = s.English ?? m.English;     // otherwise the learner reworded it
+                known.Version++;
+            }
+            else if (s.Since > settings.ContentVersion)
+                db.Cards.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    Language = s.Language, Topic = m.Module, Kind = m.Kind, Meaning = m.Id, Note = m.Note,
+                    Word = s.Word, Pronunciation = s.Pronunciation, English = s.English ?? m.English,
+                    IsStarter = true, Position = position, AddedUtc = added
+                });
+        }
+        settings.ContentVersion = Edition;
         await db.SaveChangesAsync();
     }
 }

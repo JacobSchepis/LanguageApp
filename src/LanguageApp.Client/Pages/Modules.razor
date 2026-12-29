@@ -1,0 +1,59 @@
+@page "/"
+@implements IDisposable
+@inject Learner Learner
+
+<PageTitle>@Learner.ChoiceName modules</PageTitle>
+
+@{
+    var path = Learner.Path;
+    var own = path.Modules.Where(m => m.IsOwn).ToList();
+}
+<div class="sheetlike pathpage">
+    <h2>@Learner.ChoiceName</h2>
+    <p class="sub">A suggested order, the same for both languages. Every module is open, so go wherever you like.</p>
+    @if (path.Next is { } next) { <p><a class="btn go" href="@Address(next)">@(next.Started > 0 ? "Continue" : "Start"): @next.Name</a></p> }
+
+    <ol class="path">
+        @foreach (var (i, m) in path.Modules.Where(m => !m.IsOwn).Index())
+        {
+            var isNext = m.Name == path.Next?.Name;
+            <li @key="m.Name" class="@(isNext ? "next" : m.IsFinished ? "finished" : null)">
+                <a href="@Address(m)" aria-current="@(isNext ? "step" : null)">
+                    <span class="node" aria-hidden="true">@(m.IsFinished ? "✓" : i + 1)</span>
+                    <span class="about">
+                        <b>@m.Name</b>
+                        @Preview(m)
+                        <small>@Status(m)</small>
+                    </span>
+                </a>
+            </li>
+        }
+    </ol>
+
+    @if (own.Count > 0)
+    {
+        <h3>Your own modules</h3>
+        <ul class="path own">
+            @foreach (var m in own)
+            {
+                <li @key="m.Name">
+                    <a href="@Address(m)"><span class="about"><b>@m.Name</b>@Preview(m)<small>@Status(m)</small></span></a>
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    static string Address(LanguageApp.Core.Module m) => $"module?name={Uri.EscapeDataString(m.Name)}";
+    RenderFragment Preview(LanguageApp.Core.Module m) => @<text>@foreach (var l in Learner.Chosen) { <span lang="@Languages.Tag(l)">@string.Join(" · ", m.Cards.Where(c => c.Language == l).Take(4).Select(c => c.Word))</span> }</text>;
+    static string Status(LanguageApp.Core.Module m) =>
+        m.Started == 0 ? string.Join(", ", new[] { Number(m.Words.Count, "word"), Number(m.Sentences.Count, "sentence") }.Where(s => s != ""))
+        : m.IsFinished ? "All studied"
+        : $"{m.Started} of {m.Count} studied";
+
+    static string Number(int n, string thing) => n switch { 0 => "", 1 => $"1 {thing}", _ => $"{n} {thing}s" };
+
+    protected override void OnInitialized() => Learner.Changed += StateHasChanged;
+    public void Dispose() => Learner.Changed -= StateHasChanged;
+}

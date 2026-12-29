@@ -1,0 +1,110 @@
+@page "/module"
+@implements IDisposable
+@inject Learner Learner
+
+<PageTitle>@Name</PageTitle>
+
+@{ var module = Learner.Path.Modules.FirstOrDefault(m => m.Name == Name); }
+<div class="sheetlike">
+    <p style="margin:0 0 8px"><a href="">All modules</a></p>
+    <h2>@Name</h2>
+    @if (module is null)
+    {
+        <p class="sub">There is nothing here in @Learner.ChoiceName.</p>
+    }
+    else
+    {
+        <p class="sub">Review goes through a list as often as you like. Study brings each card back just before you would forget it, and moves you along the path.</p>
+        <div class="row">
+            <a class="btn go" href="@($"study?module={Escaped}")">Study this module</a>
+            @if (module.Words.Count > 0 && module.Sentences.Count > 0) { <a class="btn" href="@($"review?module={Escaped}")">Review everything</a> }
+            <a class="btn" href="@($"cards?module={Escaped}")">Add or edit</a>
+        </div>
+        @Section("Words", "words", module.Words)
+        @Section("Phrases and sentences", "sentences", module.Sentences)
+
+        <h3>Know this already?</h3>
+        @if (marked.Count > 0)
+        {
+            <div class="row" role="status"><span>Marked @marked.Count as known. They will be checked in three to five weeks.</span><button @onclick="Unmark">Undo</button></div>
+        }
+        <div class="row">
+            @foreach (var l in Learner.Chosen)
+            {
+                var fresh = module.Cards.Where(c => c.Language == l && c.Progress.State == CardState.New).ToList();
+                @if (fresh.Count > 0) { <button @onclick="() => Mark(fresh)">I know the @Languages.Name(l) (@fresh.Count new)</button> }
+                else { <span class="sub" style="margin:0">All the @Languages.Name(l) is started.</span> }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string Name { get; set; } = "";
+    string choice = "";
+    List<(Guid Id, Progress Was)> marked = [];
+
+    string Escaped => Uri.EscapeDataString(Name);
+
+    RenderFragment Section(string title, string kind, IReadOnlyList<Entry> entries) => @<text>
+        @if (entries.Count > 0)
+        {
+            <div class="row listhead"><h3>@title</h3><a class="btn go" href="@($"review?module={Escaped}&kind={kind}")">Review @kind</a></div>
+            <ul class="entries @(kind == "sentences" ? "long" : null)">
+                @foreach (var e in entries)
+                {
+                    <li @key="e.Cards[0].Id" class="entry @(Learner.Mixed ? "two" : "one")">
+                        @if (Learner.Mixed) { <div class="en">@Shared(e)</div> }
+                        @foreach (var l in Learner.Chosen)
+                        {
+                            <div>
+                                @foreach (var c in e.Cards.Where(c => c.Language == l))
+                                {
+                                    <div class="word">
+                                        <span class="w" lang="@Languages.Tag(l)">@c.Word</span>
+                                        <small>@c.Pronunciation</small>
+                                        @if (Learner.Mixed && e.English.Count() > 1) { <small>@c.English</small> }
+                                        @if (!Learner.Mixed && e.Cards.Count > 1) { <small>@c.English</small> }
+                                        <small>@Learner.Status(c)</small>
+                                        @if (Learner.CanSay(l)) { <button class="say" aria-label="Listen to @c.English" @onclick="() => Learner.Speak(c)">Listen</button> }
+                                    </div>
+                                }
+                            </div>
+                        }
+                        @if (!Learner.Mixed) { <div class="en">@Shared(e)</div> }
+                        @if (e.Note != "") { <p class="diff">@e.Note</p> }
+                    </li>
+                }
+            </ul>
+        }
+    </text>;
+
+    static string Shared(Entry e) => string.Join(" / ", e.English);
+
+    void Mark(List<Card> cards)
+    {
+        marked = [.. cards.Select(c => (c.Id, c.Progress))];
+        foreach (var (i, c) in cards.Index()) Learner.SetProgress(c, Scheduler.AlreadyKnown(Learner.Today, i));
+    }
+
+    void Unmark()
+    {
+        foreach (var (id, was) in marked)
+            if (Learner.Find(id) is { } c) Learner.SetProgress(c, was);
+        marked = [];
+    }
+
+    protected override void OnInitialized()
+    {
+        choice = Learner.Choice;
+        Learner.Changed += Update;
+    }
+
+    void Update()
+    {
+        if (choice != Learner.Choice) (choice, marked) = (Learner.Choice, []);
+        StateHasChanged();
+    }
+
+    public void Dispose() => Learner.Changed -= Update;
+}
