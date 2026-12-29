@@ -23,8 +23,21 @@ namespace LanguageApp.Data.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Accepted")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AcceptedEnglish")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("AddedUtc")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("Apart")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("English")
                         .IsRequired()

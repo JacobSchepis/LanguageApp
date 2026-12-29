@@ -53,6 +53,16 @@ public static class Scheduler
         return new() { State = CardState.Review, IntervalDays = days, Repetitions = 1, FirstStudied = today.AddDays(-1), DueOn = today.AddDays(days) };
     }
 
+    /// <summary>
+    /// What a lesson exercise does to a card. A lesson may ask a card before it is due: getting it right then changes nothing,
+    /// and missing it brings the card back today without counting as forgotten.
+    /// </summary>
+    /// <param name="missedBefore">Whether this lesson already saw the card missed. A second try then earns no longer interval.</param>
+    public static Progress AfterExercise(Progress p, bool right, bool missedBefore, DateTime nowUtc, DateOnly today) =>
+        p.State == CardState.Review && right && missedBefore ? p
+        : p.State == CardState.Review && !IsDue(p, nowUtc, today) ? right ? p : p with { DueOn = today }
+        : Answer(p, right ? Grade.Good : Grade.Again, nowUtc, today);
+
     /// <summary>Whether a card already started should be asked now.</summary>
     public static bool IsDue(Progress p, DateTime nowUtc, DateOnly today) => p.DueAtUtc <= nowUtc || p.DueOn <= today;
 

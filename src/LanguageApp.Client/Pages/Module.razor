@@ -14,9 +14,10 @@
     }
     else
     {
-        <p class="sub">Review goes through a list as often as you like. Study brings each card back just before you would forget it, and moves you along the path.</p>
+        <p class="sub">A lesson mixes choosing, matching, building and typing, and moves you along the path. Flashcards bring each word back just before you would forget it. Review is quick practice that changes nothing.</p>
         <div class="row">
-            <a class="btn go" href="@($"study?module={Escaped}")">Study this module</a>
+            <a class="btn go" href="@($"lesson?module={Escaped}")">Start a lesson</a>
+            <a class="btn" href="@($"study?module={Escaped}")">Flashcards</a>
             @if (module.Words.Count > 0 && module.Sentences.Count > 0) { <a class="btn" href="@($"review?module={Escaped}")">Review everything</a> }
             <a class="btn" href="@($"cards?module={Escaped}")">Add or edit</a>
         </div>

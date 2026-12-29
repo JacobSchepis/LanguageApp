@@ -34,6 +34,18 @@ public static class Api
         api.MapPut("/cards/{id:guid}/progress", async (Guid id, SaveProgress save, AppDb db) =>
             Valid(save.Progress) ? await Change(db, id, save.Version, c => c.Progress = save.Progress) : Results.BadRequest("That progress is not valid."));
 
+        api.MapPut("/cards/{id:guid}/accepted", async (Guid id, AcceptAnswer answer, AppDb db) =>
+        {
+            var text = answer.Text?.Trim() ?? "";
+            if (text == "" || text.Length > Card.MaxText || text.Contains('\n')) return Results.BadRequest("That answer cannot be saved.");
+            return await Change(db, id, answer.Version, c =>
+            {
+                var all = string.Join('\n', Marking.Lines(answer.IsEnglish ? c.AcceptedEnglish : c.Accepted).Union([text]));
+                if (all.Length > Card.MaxAccepted) return;
+                if (answer.IsEnglish) c.AcceptedEnglish = all; else c.Accepted = all;
+            });
+        });
+
         api.MapDelete("/cards/{id:guid}", async (Guid id, AppDb db) =>
         {
             await db.Cards.Where(c => c.Id == id).ExecuteDeleteAsync();

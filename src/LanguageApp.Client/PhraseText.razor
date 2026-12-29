@@ -1,0 +1,7 @@
+@* A word or sentence with its romanisation underneath. *@
+<span lang="@Languages.Tag(Phrase.Language)">@Phrase.Text</span>@if (Phrase.Sound != "" && !HideSound) { <small>@Phrase.Sound</small> }
+
+@code {
+    [Parameter, EditorRequired] public Phrase Phrase { get; set; } = null!;
+    [Parameter] public bool HideSound { get; set; }
+}

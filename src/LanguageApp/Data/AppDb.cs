@@ -21,6 +21,8 @@ public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
             card.Property(c => c.Topic).HasMaxLength(Card.MaxText);
             card.Property(c => c.Meaning).HasMaxLength(Card.MaxMeaning);
             card.Property(c => c.Note).HasMaxLength(Card.MaxExample);
+            card.Property(c => c.Accepted).HasMaxLength(Card.MaxAccepted);
+            card.Property(c => c.AcceptedEnglish).HasMaxLength(Card.MaxAccepted);
             card.Property(c => c.Word).HasMaxLength(Card.MaxText);
             card.Property(c => c.Pronunciation).HasMaxLength(Card.MaxText);
             card.Property(c => c.English).HasMaxLength(Card.MaxText);

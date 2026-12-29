@@ -74,6 +74,7 @@ public sealed class ApiTests : IDisposable
             using var sql = db.CreateCommand();
             sql.CommandText = """
                 UPDATE Settings SET ContentVersion = 1;
+                UPDATE Cards SET Accepted = 'আমার উত্তর', AcceptedEnglish = '' WHERE Word = 'আমি চা খাই';
                 DELETE FROM Cards WHERE Word IN ('ধীরে', 'লবণ', 'কুকুর');
                 UPDATE Cards SET Meaning = '', Note = '';
                 UPDATE Cards SET English = 'spicy, hot' WHERE Word = 'ঝাল';
@@ -91,6 +92,9 @@ public sealed class ApiTests : IDisposable
         Assert.Equal("spicy", after.Single(c => c.Word == "ঝাল").English);
         Assert.Equal("my wording", after.Single(c => c.Word == "慢").English);
         Assert.Contains(after, c => c.Word == "কুকুর");
+        var drink = after.Single(c => c.Word == "আমি চা খাই");
+        Assert.Contains("আমার উত্তর", drink.Accepted);     // the learner's own answer is kept beside ours
+        Assert.Contains("আমি চা পান করি", drink.Accepted);
         Assert.Equal("My words", after.Single(c => c.Word == "চা" && !c.IsStarter).Topic);
         Assert.Contains(after, c => c.Word == "ধীরে");
         Assert.DoesNotContain(after, c => c.Word == "লবণ");
@@ -120,6 +124,20 @@ public sealed class ApiTests : IDisposable
         (await http.PutAsJsonAsync($"/api/cards/{card.Id}", edit)).EnsureSuccessStatusCode();
         var saved = (await Cards()).Single(c => c.Id == card.Id);
         Assert.Equal(("tea (drink)", "own-tea"), (saved.English, saved.Meaning));
+    }
+
+    [Fact]
+    public async Task The_learner_can_add_right_answers()
+    {
+        var card = (await Cards()).Single(c => c.Word == "狗");
+        async Task<HttpStatusCode> Accept(string text, bool english, int version) => (await http.PutAsJsonAsync($"/api/cards/{card.Id}/accepted", new AcceptAnswer(text, english, version))).StatusCode;
+        Assert.Equal(HttpStatusCode.OK, await Accept("hound", true, 0));
+        Assert.Equal(HttpStatusCode.OK, await Accept("小狗", false, 1));
+        Assert.Equal(HttpStatusCode.OK, await Accept("小狗", false, 2));
+        Assert.Equal(HttpStatusCode.Conflict, await Accept("犬", false, 0));
+        Assert.Equal(HttpStatusCode.BadRequest, await Accept("two\nlines", false, 3));
+        var saved = (await Cards()).Single(c => c.Id == card.Id);
+        Assert.Equal(("hound", "小狗"), (saved.AcceptedEnglish, saved.Accepted));
     }
 
     [Fact]

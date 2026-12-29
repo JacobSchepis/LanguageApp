@@ -8,9 +8,10 @@ export function start(app) {
   // A button with data-key="x" is pressed by the x key.
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || document.querySelector('dialog[open]') || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-    if (e.key === ' ' && /BUTTON|A/.test(e.target.tagName)) return;
+    if (e.key === ' ' && /BUTTON|A/.test(e.target.tagName)) return;     // these are pressed by the space bar anyway
+    if (e.key === 'Enter' && /BUTTON|A/.test(e.target.tagName) && !e.target.matches('.tile')) return;     // Enter presses what has the focus, but checks the answer from a tile
     const button = document.querySelector(`[data-key="${CSS.escape(e.key)}"]`) ?? (e.key === ' ' && document.querySelector('[data-key=space]'));
-    if (button) { e.preventDefault(); button.click(); }
+    if (button && !button.disabled) { e.preventDefault(); button.click(); }
   });
 }
 export const load = () => { try { return JSON.parse(localStorage.getItem('learner') || '{}'); } catch { return {}; } };

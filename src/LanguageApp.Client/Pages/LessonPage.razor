@@ -1,0 +1,201 @@
+@page "/lesson"
+@implements IDisposable
+@inject Learner Learner
+
+<PageTitle>Lesson: @Module</PageTitle>
+
+<div class="study">
+    <div class="bar">
+        <a href="@ModulePage" style="color:#fff">@Module</a>
+        <label class="chk"><input type="checkbox" checked="@(!Learner.HideSounds)" @onchange="e => Learner.SetHideSounds(e.Value is not true)" />Show pronunciation</label>
+        @if (lesson is not null && begun) { <span class="counts">@lesson.Done of @lesson.Total</span> }
+    </div>
+
+    @if (lesson is null || !begun)
+    {
+        <div class="sheetlike" style="width:100%">
+            <h2>Lesson: @Module</h2>
+            <h3>Translate</h3>
+            <div class="row">
+                @foreach (var d in directions)
+                {
+                    <label class="chk pick"><input type="checkbox" checked="@Learner.Practises(d)" @onchange="e => Toggle(d, e.Value is true)" />@Languages.Name(d.From) to @Languages.Name(d.To)</label>
+                }
+            </div>
+            @if (lesson is null || lesson.Total == 0)
+            {
+                <p class="sub">@(directions.Any(Learner.Practises) ? "There is not enough here for a lesson yet." : "Tick at least one direction.")</p>
+            }
+            else
+            {
+                @if (lesson.NewWords.Count > 0)
+                {
+                    <h3>New words in this lesson</h3>
+                    <ul class="list">
+                        @foreach (var c in lesson.NewWords)
+                        {
+                            <li>
+                                <span class="w" lang="@Languages.Tag(c.Language)">@c.Word</span>
+                                <span class="m">@c.English<small>@c.Pronunciation</small></span>
+                                @if (Learner.CanSay(c.Language)) { <button aria-label="Listen to @c.English" @onclick="() => Learner.Speak(c)">Listen</button> }
+                            </li>
+                        }
+                    </ul>
+                }
+                <p style="margin:18px 0 0"><button class="go" @onclick="() => begun = true">Begin</button></p>
+            }
+        </div>
+    }
+    else if (lesson.Current is { } e)
+    {
+        <progress max="@lesson.Total" value="@lesson.Done" aria-label="Lesson progress"></progress>
+        <ExerciseView @key="turn" Exercise="e" Marked="@(mark is not null)" OnAnswer="Answered" OnPair="p => Count(p.Card, p.Right)" />
+        @if (mark is { } m)
+        {
+            <div class="verdict @(m == Mark.Wrong ? "bad" : "good")" role="status">
+                <div>
+                    <b>@Verdict(m)</b>
+                    @if (e.Kind != ExerciseKind.Match)
+                    {
+                        @if (m != Mark.Right || e.Marking.Check(given) == Mark.Right && !Same(given, e.Answer)) { <p class="was"><PhraseText Phrase="e.Answer" /></p> }
+                        @if (e.Kind == ExerciseKind.Listen) { <p>@e.Tests.English</p> }
+                        @if (e.Tests.Note != "") { <p class="why">@e.Tests.Note</p> }
+                    }
+                </div>
+                <div class="row">
+                    <button class="go" @ref="onward" data-key="space" @onclick="Next">Continue</button>
+                    @if (m == Mark.Wrong && given != "" && e.Kind is ExerciseKind.Type or ExerciseKind.Build) { <button @onclick="Dispute">My answer was right too</button> }
+                </div>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="card">
+            <p class="en">Lesson done</p>
+            @if (lesson.Missed.Count > 0)
+            {
+                <p class="ex">Worth another look:</p>
+                <ul class="list" style="align-self:stretch">
+                    @foreach (var c in lesson.Missed)
+                    {
+                        <li><span class="w" lang="@Languages.Tag(c.Language)">@c.Word</span><span class="m" style="text-align:start">@c.English<small>@c.Pronunciation</small></span></li>
+                    }
+                </ul>
+            }
+            else { <p class="ex">You got everything right first time.</p> }
+            <div class="row center">
+                <button class="go" @onclick="Plan">Another lesson</button>
+                <a class="btn" href="@ModulePage">Back to the module</a>
+                <a class="btn" href="">All modules</a>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string Module { get; set; } = "";
+
+    string choice = "", given = "";
+    string? planned;
+    Lesson? lesson;
+    bool begun, focusOnward;
+    int turn;
+    Mark? mark;
+    (Guid Id, Progress Was, bool MissedBefore)? before;     // to take a miss back
+    ElementReference onward;
+
+    string ModulePage => $"module?name={Uri.EscapeDataString(Module)}";
+    List<Direction> directions => Direction.Among(Learner.Chosen);
+
+    protected override void OnInitialized()
+    {
+        choice = Learner.Choice;
+        Learner.Changed += Update;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (planned == Module) return;
+        planned = Module;
+        Plan();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusOnward) return;
+        focusOnward = false;
+        if (mark is not null) await onward.FocusAsync();     // so that Enter carries on
+    }
+
+    void Plan()
+    {
+        lesson = Learner.PlanLesson(Module);
+        (begun, mark, given) = (false, null, "");
+        turn++;
+    }
+
+    void Toggle(Direction d, bool on) { Learner.SetPractises(d, on); Plan(); }
+
+    void Answered((string Given, Mark Mark) answer)
+    {
+        (given, mark) = answer;
+        focusOnward = true;
+        var e = lesson!.Current!;
+        if (e.Kind == ExerciseKind.Match) return;     // counted pair by pair
+        Count(e.Tests, mark != Mark.Wrong);
+        if (e.Kind != ExerciseKind.Listen) Learner.Speak(e.Tests);     // silent when there is no voice for it
+    }
+
+    void Count(Card tested, bool right)
+    {
+        if (Learner.Find(tested.Id) is not { } card) return;
+        var missedBefore = lesson!.HasMissed(card);
+        before = (card.Id, card.Progress, missedBefore);
+        if (!right) lesson.Miss(card);
+        var after = Scheduler.AfterExercise(card.Progress, right, missedBefore, Learner.NowUtc, Learner.Today);
+        if (after != card.Progress) Learner.SetProgress(card, after);
+    }
+
+    void Next()
+    {
+        if (mark is not { } m) return;
+        (mark, given) = (null, "");
+        lesson!.Next(m != Mark.Wrong);
+        turn++;
+    }
+
+    async Task Dispute()
+    {
+        if (mark != Mark.Wrong || before is not { } b || Learner.Find(b.Id) is not { } card) return;
+        var e = lesson!.Current!;
+        var text = given;
+        if (!b.MissedBefore) lesson.Forgive(card);
+        Learner.SetProgress(card, Scheduler.AfterExercise(b.Was, true, b.MissedBefore, Learner.NowUtc, Learner.Today));
+        mark = Mark.Right;
+        Next();
+        if (await Learner.AcceptAsync(b.Id, text, e.Answer.Language == Direction.English) is { } problem) Learner.Say(problem, 6);
+        else Learner.Say("Saved. That answer will count from now on.", 4);
+    }
+
+    static bool Same(string given, Phrase answer) => Answers.Flatten(given) == Answers.Flatten(Marking.WithoutBrackets(answer.Text));
+
+    string Verdict(Mark m) => m switch
+    {
+        Mark.Right => lesson!.Current!.Kind == ExerciseKind.Match ? "All matched" : "Right",
+        Mark.Slip => "Right, but check the spelling",
+        _ => given == "" ? "Here is the answer" : "Not quite"
+    };
+
+    void Update()
+    {
+        if (choice != Learner.Choice)
+        {
+            choice = Learner.Choice;
+            Plan();
+        }
+        StateHasChanged();
+    }
+
+    public void Dispose() => Learner.Changed -= Update;
+}

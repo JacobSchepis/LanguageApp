@@ -29,7 +29,7 @@ public sealed record Progress
 /// <summary>One word or sentence in one language, with its own progress. Cards that say the same thing share a <see cref="Meaning"/>.</summary>
 public sealed class Card
 {
-    public const int MaxText = 200, MaxExample = 1000, MaxMeaning = 60;
+    public const int MaxText = 200, MaxExample = 1000, MaxMeaning = 60, MaxAccepted = 4000;
 
     public Guid Id { get; set; }
     /// <summary>"bn" or "zh".</summary>
@@ -38,6 +38,12 @@ public sealed class Card
     public string Meaning { get; set; } = "";
     /// <summary>How the languages differ here, in grammar or custom.</summary>
     public string Note { get; set; } = "";
+    /// <summary>Other right answers in the card's own language, one to a line, in script or romanised.</summary>
+    public string Accepted { get; set; } = "";
+    /// <summary>Other right answers in English, one to a line.</summary>
+    public string AcceptedEnglish { get; set; } = "";
+    /// <summary>The languages do not say quite the same here, so do not translate straight from one to the other.</summary>
+    public bool Apart { get; set; }
     public CardKind Kind { get; set; }
     /// <summary>The name of the module the card is in.</summary>
     public string Topic { get; set; } = "";
@@ -62,6 +68,9 @@ public sealed record CardText(string Language, string Topic, string Word, string
 public sealed record EditCard(CardText Text, int Version);
 
 public sealed record SaveProgress(Progress Progress, int Version);
+
+/// <summary>An answer the learner says is right too.</summary>
+public sealed record AcceptAnswer(string Text, bool IsEnglish, int Version);
 
 public sealed class LearnerSettings
 {

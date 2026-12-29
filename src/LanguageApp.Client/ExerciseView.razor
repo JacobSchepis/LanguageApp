@@ -1,0 +1,143 @@
+@inject Learner Learner
+
+@* One exercise. It collects an answer and marks it; the lesson page decides what happens next. *@
+@{ var e = Exercise; }
+<div class="card exercise">
+    <p class="lang">@Instruction</p>
+
+    @if (e.Kind == ExerciseKind.Listen)
+    {
+        <button class="hear" @onclick="Hear">Play again</button>
+    }
+    else if (e.Kind != ExerciseKind.Match)
+    {
+        <div class="asked"><PhraseText Phrase="e.Prompt" HideSound="Learner.HideSounds" /></div>
+        @if (e.Prompt.Language != Direction.English && Learner.CanSay(e.Prompt.Language)) { <button @onclick="Hear">Listen</button> }
+    }
+
+    @switch (e.Kind)
+    {
+        case ExerciseKind.Choose:
+            <div class="options">
+                @foreach (var (i, o) in e.Options.Index())
+                {
+                    <button class="option @Shade(o)" data-key="@(i + 1)" disabled="@Marked" @onclick="() => Finish(o.Text)"><PhraseText Phrase="o" HideSound="Learner.HideSounds" /></button>
+                }
+            </div>
+            break;
+
+        case ExerciseKind.Match:
+            <div class="match">
+                @foreach (var (side, list) in new[] { lefts, rights }.Index())
+                {
+                    <div>
+                        @foreach (var n in list)
+                        {
+                            <button class="option @(picked == (side, n) ? "on" : wrong.Contains((side, n)) ? "bad" : null)" aria-pressed="@(picked == (side, n) ? "true" : "false")" disabled="@matched.Contains(n)" @onclick="() => Pick(side, n)">
+                                <PhraseText Phrase="@(side == 0 ? e.Pairs[n].Left : e.Pairs[n].Right)" HideSound="Learner.HideSounds" />
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+            break;
+
+        case ExerciseKind.Build or ExerciseKind.Listen:
+            <div class="line" aria-label="Your answer" aria-live="polite">
+                @foreach (var n in placed) { <button class="tile" disabled="@Marked" @key="n" @onclick="() => placed.Remove(n)">@TileFace(e.Tiles[n])</button> }
+            </div>
+            <div class="bank">
+                @foreach (var (n, t) in e.Tiles.Index()) { <button class="tile" disabled="@(Marked || placed.Contains(n))" @onclick="() => placed.Add(n)">@TileFace(t)</button> }
+            </div>
+            break;
+
+        case ExerciseKind.Type:
+            <form id="answerform" @onsubmit="() => Finish(typed)">
+                <input @ref="input" @bind="typed" @bind:event="oninput" readonly="@Marked" lang="@Languages.Tag(e.Answer.Language)" maxlength="@Card.MaxText" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your answer" placeholder="@(e.Answer.Language switch { "bn" => "Bangla or romanised", "zh" => "Characters or pinyin", _ => "English" })" />
+            </form>
+            break;
+    }
+</div>
+@if (!Marked && e.Kind is ExerciseKind.Build or ExerciseKind.Listen or ExerciseKind.Type)
+{
+    <div class="row foot">
+        <button class="show" data-key="Enter" disabled="@(e.Kind == ExerciseKind.Type ? typed.Trim() == "" : placed.Count == 0)" @onclick="() => Finish(e.Kind == ExerciseKind.Type ? typed : Built)">Check</button>
+        <button class="plain" @onclick="@(() => Finish(""))">I don't know</button>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Exercise Exercise { get; set; } = null!;
+    /// <summary>The answer has been marked, so it can no longer change.</summary>
+    [Parameter] public bool Marked { get; set; }
+    [Parameter] public EventCallback<(string Given, Mark Mark)> OnAnswer { get; set; }
+    /// <summary>For Match: a pair is settled, and whether it was found without a mistake.</summary>
+    [Parameter] public EventCallback<(Card Card, bool Right)> OnPair { get; set; }
+
+    string typed = "", given = "";
+    readonly List<int> placed = [];
+    List<int> lefts = [], rights = [];
+    readonly HashSet<int> matched = [], fumbled = [];
+    readonly HashSet<(int, int)> wrong = [];
+    (int Side, int Index)? picked;
+    ElementReference input;
+
+    string Instruction => Exercise.Kind switch
+    {
+        ExerciseKind.Choose => $"Choose the {Languages.Name(Exercise.Direction.To)}",
+        ExerciseKind.Match => "Match the pairs",
+        ExerciseKind.Build => $"Build it in {Languages.Name(Exercise.Direction.To)}",
+        ExerciseKind.Type => $"Type it in {Languages.Name(Exercise.Direction.To)}",
+        _ => $"Build what you hear in {Languages.Name(Exercise.Direction.To)}"
+    };
+
+    string Built => string.Join(' ', placed.Select(n => Exercise.Tiles[n].Text));
+
+    RenderFragment TileFace(Tile t) => @<PhraseText Phrase="new(t.Text, t.Sound, Exercise.Answer.Language)" HideSound="Learner.HideSounds" />;
+
+    string? Shade(Phrase o) => !Marked ? null : o.Text == Exercise.Answer.Text ? "good" : o.Text == given ? "bad" : null;
+
+    protected override void OnInitialized()
+    {
+        if (Exercise.Kind == ExerciseKind.Match)
+        {
+            lefts = [.. Enumerable.Range(0, Exercise.Pairs.Count).Shuffle()];
+            rights = [.. Enumerable.Range(0, Exercise.Pairs.Count).Shuffle()];
+        }
+        if (Exercise.Kind == ExerciseKind.Listen) Hear();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Exercise.Kind == ExerciseKind.Type) await input.FocusAsync();
+    }
+
+    void Hear() => Learner.Speak(Exercise.Prompt.Text, Exercise.Prompt.Language);
+
+    async Task Finish(string answer)
+    {
+        if (Marked) return;
+        given = answer.Trim();
+        await OnAnswer.InvokeAsync((given, Exercise.Marking.Check(given)));
+    }
+
+    async Task Pick(int side, int n)
+    {
+        wrong.Clear();
+        if (picked is not { } first || first.Side == side)
+        {
+            picked = picked == (side, n) ? null : (side, n);
+            return;
+        }
+        picked = null;
+        if (first.Index != n)
+        {
+            wrong.UnionWith([first, (side, n)]);
+            fumbled.UnionWith([first.Index, n]);
+            return;
+        }
+        matched.Add(n);
+        await OnPair.InvokeAsync((Exercise.Pairs[n].Tests, !fumbled.Contains(n)));
+        if (matched.Count == Exercise.Pairs.Count) await OnAnswer.InvokeAsync(("", Mark.Right));
+    }
+}

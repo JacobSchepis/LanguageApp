@@ -13,9 +13,10 @@ public enum StudyMode { Recognise, Recall, Listen, Type }
 /// </summary>
 public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) : IDisposable
 {
-    record Prefs(string? Language, StudyMode Mode);
+    record Prefs(string? Language, StudyMode Mode, string[]? SkippedDirections = null, bool HideSounds = false);
 
     readonly HashSet<Guid> unsaved = [];
+    HashSet<string> skipped = [];
     readonly Dictionary<(string, DateOnly), int> extra = [];
     IJSInProcessObjectReference? browser;
     DotNetObjectReference<Learner>? self;
@@ -53,6 +54,8 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
             var prefs = browser.Invoke<Prefs>("load");
             if (prefs.Language is Languages.Both || Languages.All.Contains(prefs.Language)) Choice = prefs.Language!;
             if (Enum.IsDefined(prefs.Mode)) Mode = prefs.Mode;
+            skipped = [.. prefs.SkippedDirections ?? []];
+            HideSounds = prefs.HideSounds;
             browser.InvokeVoid("setLanguage", Choice);
         }
         try
@@ -74,11 +77,35 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
     }
 
     public void SetMode(StudyMode mode) { Mode = mode; Remember(); }
-    void Remember() => browser?.InvokeVoid("save", new Prefs(Choice, Mode));
+    void Remember() => browser?.InvokeVoid("save", new Prefs(Choice, Mode, [.. skipped], HideSounds));
 
     public void ScrollToTop() => browser?.InvokeVoid("scrollToTop");
 
-    public void Speak(Card card) => browser?.InvokeVoid("speak", card.Word, card.Language);
+    public void Speak(Card card) => Speak(card.Word, card.Language);
+    public void Speak(string text, string language) => browser?.InvokeVoid("speak", text, language);
+
+    // Lessons
+
+    /// <summary>Leave out the romanisation in lessons.</summary>
+    public bool HideSounds { get; private set; }
+    public void SetHideSounds(bool hide) { HideSounds = hide; Remember(); }
+
+    public bool Practises(Direction d) => !skipped.Contains(d.Key);
+    public void SetPractises(Direction d, bool practise)
+    {
+        if (practise) skipped.Remove(d.Key); else skipped.Add(d.Key);
+        Remember();
+    }
+
+    public Lesson PlanLesson(string module) =>
+        LessonPlan.Build(Cards, module, Chosen, Direction.Among(Chosen).Where(Practises), CanSay, NowUtc, Today, Random.Shared);
+
+    /// <summary>Saves an answer the learner says is right too.</summary>
+    public async Task<string?> AcceptAsync(Guid id, string text, bool isEnglish)
+    {
+        for (var i = 0; i < 100 && unsaved.Contains(id); i++) await Task.Delay(50);     // progress being saved would change the version
+        return Find(id) is { } card ? await TryAsync(() => http.PutAsJsonAsync($"api/cards/{id}/accepted", new AcceptAnswer(text, isEnglish, card.Version))) : null;
+    }
 
     /// <summary>Shows a message at the top of the page, for good or for a few seconds.</summary>
     public async void Say(string message, int seconds = 0)
