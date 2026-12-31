@@ -1,0 +1,70 @@
+@inject Learner Learner
+
+@* The exercises of a lesson, one after another. The page keeps the run, and decides what results mean and what comes after the last one. *@
+@if (Run.Current is { } e)
+{
+    <progress max="@Run.Lesson.Total" value="@Run.Lesson.Done" aria-label="Progress"></progress>
+    <ExerciseView @key="(Run, Run.Turn)" Exercise="e" Marked="@(Run.Result is not null)" OnAnswer="Answered" OnPair="p => Report(Run.Count(p.Card, p.Right))" OnCannotListen="SkipListening" />
+    @if (Run.Result is { } mark)
+    {
+        <Verdict Exercise="e" Mark="mark" Given="@Run.Given">
+            <button class="go" @ref="onward" data-key="space" @onclick="Next">Continue</button>
+            @if (OnDispute.HasDelegate && Run.CanDispute) { <button @onclick="Dispute">My answer was right too</button> }
+            @if (Extra is not null) { @Extra(e) }
+        </Verdict>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public LessonRun Run { get; set; } = null!;
+    /// <summary>The lesson went on to another exercise, or is over.</summary>
+    [Parameter, EditorRequired] public EventCallback OnMove { get; set; }
+    /// <summary>A card was answered right or wrong.</summary>
+    [Parameter] public EventCallback<Outcome> OnResult { get; set; }
+    /// <summary>The learner's own answer was counted as right after all. Without this it is not offered.</summary>
+    [Parameter] public EventCallback<Disputed> OnDispute { get; set; }
+    /// <summary>More to show under an answered exercise.</summary>
+    [Parameter] public RenderFragment<Exercise>? Extra { get; set; }
+
+    bool focusOnward;
+    ElementReference onward;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusOnward) return;
+        focusOnward = false;
+        if (Run.Result is not null) await onward.FocusAsync();     // so that Enter carries on
+    }
+
+    Task Report(Outcome? outcome) => outcome is null ? Task.CompletedTask : OnResult.InvokeAsync(outcome);
+
+    async Task Answered((string Given, Mark Mark) answer)
+    {
+        var e = Run.Current!;
+        var outcome = Run.Answer(answer.Given, answer.Mark);
+        focusOnward = true;
+        if (e.Kind is not (ExerciseKind.Match or ExerciseKind.Listen)) Learner.Speak(e.Tests);     // silent when there is no voice for it
+        await Report(outcome);
+    }
+
+    Task Next()
+    {
+        Run.Next();
+        return OnMove.InvokeAsync();
+    }
+
+    async Task Dispute()
+    {
+        if (Run.Dispute() is not { } disputed) return;
+        var kept = OnDispute.InvokeAsync(disputed);     // may wait for the network, and the next exercise should not
+        await OnMove.InvokeAsync();
+        await kept;
+    }
+
+    Task SkipListening()
+    {
+        Learner.PauseListening();
+        Run.Drop(e => e.Kind == ExerciseKind.Listen);
+        return OnMove.InvokeAsync();
+    }
+}

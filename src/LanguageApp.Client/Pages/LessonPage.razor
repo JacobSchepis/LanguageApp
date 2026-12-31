@@ -6,29 +6,20 @@
 <PageTitle>@Title</PageTitle>
 
 <div class="study">
+    @if (Practising && !begun) { <PractiseTabs /> }
     <div class="bar">
         @if (!Practising) { <a href="@Back" style="color:#fff">@(Part ?? Module)</a> }
         <label class="chk"><input type="checkbox" checked="@(!Learner.HideSounds)" @onchange="e => Learner.SetHideSounds(e.Value is not true)" />Show pronunciation</label>
-        @if (lesson is not null && begun) { <span class="counts">@lesson.Done of @lesson.Total</span> }
+        @if (begun) { <span class="counts">@lesson.Done of @lesson.Total</span> }
     </div>
 
-    @if (lesson is null || !begun)
+    @if (!begun)
     {
         <div class="sheetlike" style="width:100%">
             <h2>@Title</h2>
             @if (Practising) { <p class="sub">@Due</p> }
-            <h3>Translate</h3>
-            <div class="row">
-                @foreach (var d in directions)
-                {
-                    <label class="chk pick"><input type="checkbox" checked="@Learner.Practises(d)" @onchange="e => Toggle(d, e.Value is true)" />@Languages.Name(d.From) to @Languages.Name(d.To)</label>
-                }
-            </div>
-            @if (Learner.ListeningPaused && Learner.Chosen.Any(Learner.CanSay))
-            {
-                <div class="row" style="margin-top:14px"><span>No listening exercises until @Learner.ListenAgainAt.</span><button @onclick="ListenAgain">Turn listening back on</button></div>
-            }
-            @if (lesson is null || lesson.Total == 0)
+            <DirectionPicker OnChange="Plan" />
+            @if (lesson.Total == 0)
             {
                 <p class="sub">@(!directions.Any(Learner.Practises) ? "Tick at least one direction." : Practising ? "Start a lesson in any module, and its words will come back here." : "There is not enough here for a lesson yet.")</p>
             }
@@ -52,17 +43,9 @@
             }
         </div>
     }
-    else if (lesson.Current is { } e)
+    else if (run.Current is not null)
     {
-        <progress max="@lesson.Total" value="@lesson.Done" aria-label="Lesson progress"></progress>
-        <ExerciseView @key="turn" Exercise="e" Marked="@(mark is not null)" OnAnswer="Answered" OnPair="p => Count(p.Card, p.Right)" OnCannotListen="SkipListening" />
-        @if (mark is { } m)
-        {
-            <Verdict Exercise="e" Mark="m" Given="@given">
-                <button class="go" @ref="onward" data-key="space" @onclick="Next">Continue</button>
-                @if (m == Mark.Wrong && given != "" && (e.Kind is ExerciseKind.Type or ExerciseKind.Build || e.Kind == ExerciseKind.Read && e.Options.Count == 0)) { <button @onclick="Dispute">My answer was right too</button> }
-            </Verdict>
-        }
+        <ExerciseRunner Run="run" OnMove="StateHasChanged" OnResult="Count" OnDispute="Accept" />
     }
     else
     {
@@ -96,15 +79,13 @@
     /// <summary>"sentences", or "other" for the words without a group.</summary>
     [SupplyParameterFromQuery] public string? Kind { get; set; }
 
-    string choice = "", given = "";
+    string choice = "";
     LessonScope? planned;
-    Lesson? lesson;
-    bool begun, focusOnward;
-    int turn;
-    Mark? mark;
-    (Guid Id, Progress Was, bool MissedBefore)? before;     // to take a miss back
-    ElementReference onward;
+    LessonRun run = new(new([], []));
+    bool begun;
+    (Guid Id, Progress Was)? before;     // to take a miss back
 
+    Lesson lesson => run.Lesson;
     LessonScope Scope => new(Module ?? "", Kind == "other" ? "" : Group, Kind == "sentences");
     bool Practising => Scope == LessonScope.Practice;
     string? Part => Kind switch { "sentences" => "Phrases and sentences", "other" => "Other words", _ => Group };
@@ -131,71 +112,28 @@
         Plan();
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!focusOnward) return;
-        focusOnward = false;
-        if (mark is not null) await onward.FocusAsync();     // so that Enter carries on
-    }
-
     void Plan()
     {
-        lesson = Learner.PlanLesson(Scope);
-        (begun, mark, given) = (false, null, "");
-        turn++;
+        run = new(Learner.PlanLesson(Scope));
+        begun = false;
     }
 
-    void Toggle(Direction d, bool on) { Learner.SetPractises(d, on); Plan(); }
-
-    void ListenAgain() { Learner.ResumeListening(); Plan(); }
-
-    void SkipListening()
+    void Count(Outcome o)
     {
-        Learner.PauseListening();
-        lesson!.Drop(ExerciseKind.Listen);
-        turn++;
-    }
-
-    void Answered((string Given, Mark Mark) answer)
-    {
-        (given, mark) = answer;
-        focusOnward = true;
-        var e = lesson!.Current!;
-        if (e.Kind == ExerciseKind.Match) return;     // counted pair by pair
-        Count(e.Tests, mark != Mark.Wrong);
-        if (e.Kind != ExerciseKind.Listen) Learner.Speak(e.Tests);     // silent when there is no voice for it
-    }
-
-    void Count(Card tested, bool right)
-    {
-        if (Learner.Find(tested.Id) is not { } card) return;
-        var missedBefore = lesson!.HasMissed(card);
-        before = (card.Id, card.Progress, missedBefore);
-        if (!right) lesson.Miss(card);
-        var after = Scheduler.AfterExercise(card.Progress, right, missedBefore, Learner.NowUtc, Learner.Today);
+        before = null;
+        if (Learner.Find(o.Card.Id) is not { } card) return;
+        before = (card.Id, card.Progress);
+        var after = Scheduler.AfterExercise(card.Progress, o.Right, o.MissedBefore, Learner.NowUtc, Learner.Today);
         if (after != card.Progress) Learner.SetProgress(card, after);
     }
 
-    void Next()
+    async Task Accept(Disputed d)
     {
-        if (mark is not { } m) return;
-        (mark, given) = (null, "");
-        lesson!.Next(m != Mark.Wrong);
-        turn++;
-    }
-
-    async Task Dispute()
-    {
-        if (mark != Mark.Wrong || before is not { } b || Learner.Find(b.Id) is not { } card) return;
-        var e = lesson!.Current!;
-        var text = given;
-        if (!b.MissedBefore) lesson.Forgive(card);
-        Learner.SetProgress(card, Scheduler.AfterExercise(b.Was, true, b.MissedBefore, Learner.NowUtc, Learner.Today));
-        mark = Mark.Right;
-        Next();
+        if (before is not { } b || Learner.Find(b.Id) is not { } card) return;
+        Learner.SetProgress(card, Scheduler.AfterExercise(b.Was, true, d.MissedBefore, Learner.NowUtc, Learner.Today));
         // Another way to spell a sound is not another translation, so it is counted but not kept.
-        if (e.Kind == ExerciseKind.Read) Learner.Say("Counted as right.", 4);
-        else if (await Learner.AcceptAsync(b.Id, text, e.Answer.Language == Direction.English) is { } problem) Learner.Say(problem, 6);
+        if (d.Exercise.Kind == ExerciseKind.Read) Learner.Say("Counted as right.", 4);
+        else if (await Learner.AcceptAsync(b.Id, d.Given, d.Exercise.Answer.Language == Direction.English) is { } problem) Learner.Say(problem, 6);
         else Learner.Say("Saved. That answer will count from now on.", 4);
     }
 

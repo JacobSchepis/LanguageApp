@@ -8,11 +8,13 @@ public enum Mark { Wrong, Slip, Right }
 /// <param name="Language">"en" or one of Card.Languages: the language of the answer.</param>
 /// <param name="Reading">The answer is how a word is said. Tones may be left out, but other slips change the sound, so they are not let through.</param>
 /// <param name="AnyGender">Take 他 and 她 as the same, when the question does not say which.</param>
-public sealed partial record Marking(string Language, IReadOnlyList<string> Accepted, bool AnyGender = false, bool Reading = false)
+/// <param name="Exact">For choosing between letters, where a dot or a line makes the difference.</param>
+public sealed partial record Marking(string Language, IReadOnlyList<string> Accepted, bool AnyGender = false, bool Reading = false, bool Exact = false)
 {
     /// <summary>Slip means right but for a small spelling mistake in a longer word.</summary>
     public Mark Check(string given)
     {
+        if (Exact) return Accepted.Contains(given) ? Mark.Right : Mark.Wrong;
         var mine = Key(given);
         if (mine == "") return Mark.Wrong;
         if (Accepted.Any(a => Key(a) == mine)) return Mark.Right;

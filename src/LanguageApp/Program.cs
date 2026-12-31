@@ -1,6 +1,7 @@
 using LanguageApp;
 using LanguageApp.Components;
 using LanguageApp.Data;
+using LanguageApp.Sentences;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,6 +15,8 @@ builder.Services.AddDbContext<AppDb>((services, options) =>
     file.DataSource = Path.Combine(services.GetRequiredService<IHostEnvironment>().ContentRootPath, file.DataSource);
     options.UseSqlite(file.ConnectionString);
 });
+
+builder.Services.AddSentences();
 
 var app = builder.Build();
 

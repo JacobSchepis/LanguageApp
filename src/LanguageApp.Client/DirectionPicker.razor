@@ -1,0 +1,21 @@
+@inject Learner Learner
+
+@* Which way to translate, and whether listening is paused. *@
+<h3>Translate</h3>
+<div class="row">
+    @foreach (var d in Direction.Among(Learner.Chosen))
+    {
+        <label class="chk pick"><input type="checkbox" checked="@Learner.Practises(d)" @onchange="e => Toggle(d, e.Value is true)" />@Languages.Name(d.From) to @Languages.Name(d.To)</label>
+    }
+</div>
+@if (Learner.ListeningPaused && Learner.Chosen.Any(Learner.CanSay))
+{
+    <div class="row" style="margin-top:14px"><span>No listening exercises until @Learner.ListenAgainAt.</span><button @onclick="ListenAgain">Turn listening back on</button></div>
+}
+
+@code {
+    [Parameter] public EventCallback OnChange { get; set; }
+
+    Task Toggle(Direction d, bool on) { Learner.SetPractises(d, on); return OnChange.InvokeAsync(); }
+    Task ListenAgain() { Learner.ResumeListening(); return OnChange.InvokeAsync(); }
+}

@@ -128,6 +128,37 @@ public sealed class Learner(HttpClient http, IJSRuntime js, TimeProvider time) :
         return LessonPlan.Build(Cards, scope, Chosen, Direction.Among(Chosen).Where(Practises), l => !ListeningPaused && CanSay(l), NowUtc, Today, Random.Shared);
     }
 
+    // Sentences made from chosen words
+
+    public async Task<(SentenceReply? Reply, string? Problem)> MakeSentencesAsync(IEnumerable<Entry> words, IEnumerable<string> avoid)
+    {
+        var ask = new SentenceRequest(Chosen, [.. words.SelectMany(w => w.Cards).Select(c => c.Id)], [.. avoid.TakeLast(MadeSentence.MostAvoided)]);
+        try
+        {
+            var reply = await http.PostAsJsonAsync("api/sentences", ask);
+            if (reply.IsSuccessStatusCode) return (await reply.Content.ReadFromJsonAsync<SentenceReply>(), null);
+            return (null, reply.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.BadGateway && reply.Content.Headers.ContentType?.MediaType == "application/json"
+                ? await reply.Content.ReadFromJsonAsync<string>() : "The server could not do that. Try again.");
+        }
+        catch (Exception e) when (Offline(e)) { return (null, "Could not reach the server. Check your connection and try again."); }
+    }
+
+    public Lesson PlanSentences(IReadOnlyCollection<Card> made)
+    {
+        EndPauseIfOver();
+        return LessonPlan.FromSentences(made, Cards, Chosen, Direction.Among(Chosen).Where(Practises), l => !ListeningPaused && CanSay(l), Random.Shared);
+    }
+
+    /// <summary>Saves a made sentence as the learner's own cards. It has just been practised, so it starts on its schedule.</summary>
+    public async Task<string?> KeepAsync(IReadOnlyList<Card> made, Func<Card, bool> right)
+    {
+        if (await AddAsync([.. made.Select(c => new CardText(c.Language, c.Topic, c.Word, c.Pronunciation, c.English, Kind: c.Kind, Meaning: c.Meaning, Note: c.Note, Accepted: c.Accepted, AcceptedEnglish: c.AcceptedEnglish))]) is { } problem) return problem;
+        foreach (var c in made)
+            if (Cards.Find(own => own.Meaning == c.Meaning && own.Language == c.Language) is { } own)
+                SetProgress(own, Scheduler.AfterExercise(own.Progress, right(c), false, NowUtc, Today));
+        return null;
+    }
+
     /// <summary>Saves an answer the learner says is right too.</summary>
     public async Task<string?> AcceptAsync(Guid id, string text, bool isEnglish)
     {

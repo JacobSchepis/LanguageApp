@@ -16,6 +16,15 @@ public static partial class Answers
     /// <summary>ṛ (ड़) sounds between r and d, and people type either.</summary>
     public static string[] Spellings(string s) => s.Contains('ṛ') ? [s, s.Replace('ṛ', 'ḍ')] : [s];
 
+    /// <summary>Whether a search finds a card: by its English, its script, or how it is said, however that is spelled. An empty search finds everything.</summary>
+    public static bool Finds(string search, Card card)
+    {
+        var text = search.Trim();
+        if (text == "" || card.Word.Contains(text) || card.English.Contains(text, StringComparison.OrdinalIgnoreCase)) return true;
+        var key = Key(text, card.Language);
+        return key != "" && Spellings(card.Pronunciation).Append(card.Word).Any(s => Key(s, card.Language).Contains(key));
+    }
+
     static string Squash(string s) =>
         string.Concat(s.Normalize(NormalizationForm.FormC).ToLowerInvariant().Where(c => !char.IsWhiteSpace(c) && !char.IsPunctuation(c)));
 

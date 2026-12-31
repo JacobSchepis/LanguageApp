@@ -35,6 +35,30 @@ public sealed class LessonPlan
         Func<string, bool> canSay, DateTime nowUtc, DateOnly today, Random random) =>
         new LessonPlan(cards, languages, directions, canSay, random).Build(scope, nowUtc, today);
 
+    /// <summary>Exercises on sentences made for the learner: each is built or heard once, and then a few are typed.</summary>
+    /// <param name="made">The sentences, as cards.</param>
+    /// <param name="cards">The learner's own cards, for wrong answers.</param>
+    public static Lesson FromSentences(IReadOnlyCollection<Card> made, IEnumerable<Card> cards, IReadOnlyCollection<string> languages, IEnumerable<Direction> directions,
+        Func<string, bool> canSay, Random random) =>
+        new LessonPlan(made.Concat(cards), languages, directions, canSay, random).FromSentences(made);
+
+    Lesson FromSentences(IReadOnlyCollection<Card> made)
+    {
+        const int HearEvery = 4, Typed = 3;
+        var tested = directions.Select(d => d.Tests).Distinct().ToList();
+        if (tested.Count == 0) return new([], []);
+        var sentences = Shuffled(made.Where(c => languages.Contains(c.Language)).GroupBy(c => c.Meaning).Select(g => new Entry([.. g])));
+        List<Exercise?> plan = [];
+        foreach (var (i, s) in sentences.Index())
+        {
+            var l = Turn(s, tested, i);
+            plan.Add(i % HearEvery == HearEvery - 1 && canSay(l) ? Listen(s, l) : Build(s, l));
+        }
+        // The other language's turn, so that a sentence is not simply repeated.
+        foreach (var (i, s) in sentences.Take(Typed).Index()) plan.Add(Type(s, Turn(s, tested, i + 1)));
+        return new([], [.. plan.OfType<Exercise>()]);
+    }
+
     /// <summary>One exercise of the given kind from anywhere on the path, to show what it is like. Null if there is nothing to make it from.</summary>
     /// <param name="choices">For Read: whether to choose from four or to type.</param>
     public static Exercise? Example(ExerciseKind kind, IReadOnlyCollection<Card> cards, IReadOnlyCollection<string> languages, Random random, bool choices = false)

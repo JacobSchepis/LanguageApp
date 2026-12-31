@@ -91,7 +91,7 @@
     /// <summary>How it is answered. Reading is chosen while the word is new, and typed after that.</summary>
     ExerciseKind Form => Exercise.Kind != ExerciseKind.Read ? Exercise.Kind : Exercise.Options.Count > 0 ? ExerciseKind.Choose : ExerciseKind.Type;
 
-    string Instruction => Exercise.Kind switch
+    string Instruction => Exercise.Ask != "" ? Exercise.Ask : Exercise.Kind switch
     {
         ExerciseKind.Choose => $"Choose the {Languages.Name(Exercise.Direction.To)}",
         ExerciseKind.Read => $"How is this read? {(Form == ExerciseKind.Choose ? "Choose" : "Type")} the {Languages.SoundName(Exercise.Direction.To)}",

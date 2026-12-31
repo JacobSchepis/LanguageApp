@@ -192,3 +192,26 @@ main .sheetlike .groups a:hover{border-color:var(--mark)}
 @media(max-width:620px){.demo{padding:12px}nav a{font-size:16px}}
 .asked .peek,.verdict .peek{display:block}.asked .peek{margin:2px auto 0}
 .langs [lang=hi]{padding-top:6px}     /* its letters hang from a high line */
+/* alphabet */
+.part{margin:30px 0 0;padding-top:18px;border-top:1px solid var(--line)}
+.letters{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}
+.letters.radicals{grid-template-columns:repeat(auto-fill,minmax(148px,1fr))}
+.letters li{padding:10px 14px;border-radius:14px;background:var(--tint)}
+.glyph{display:flex;align-items:center;gap:10px}
+.glyph b{font-size:38px;line-height:1.45;font-weight:600}.glyph span{font-size:22px;color:var(--soft)}.glyph .mini{margin:0 -10px 0 auto}
+.says{font-weight:600;line-height:1.3;color:var(--mark)}
+.letters small{display:block;font-size:15px;line-height:1.4;color:var(--soft)}.letters small span{color:var(--ink)}
+@media(max-width:620px){nav a{font-size:14px;padding-inline:2px}}
+/* making sentences */
+.ways .btn:not(.go){background:var(--paper)}.ways .go{background:var(--pop);color:var(--popink)}
+.presets{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr))}
+.presets button{display:grid;gap:2px;align-content:start;padding:12px 16px;border-radius:14px;text-align:start;line-height:1.3}
+.presets small,.chip small{color:var(--soft);font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;border:2px solid transparent;border-radius:14px;padding:6px 12px;text-align:start;line-height:1.35}
+.chip span{font-size:18px;font-weight:600}.chip.on{border-color:var(--mark)}.chip i{font-style:normal;color:var(--mark)}
+.makebar{position:sticky;bottom:calc(-1*clamp(16px,3vw,36px) - 4px);margin:22px 0 calc(-1*clamp(18px,3vw,32px));padding:14px 0 clamp(18px,3vw,32px);background:var(--paper);border-top:1px solid var(--line)}
+.makebar p{margin:0 0 10px}.makebar .go{width:100%;min-height:54px;font-size:18px}
+.gloss{display:flex;flex-wrap:wrap;gap:8px 18px;width:100%;padding-top:10px;border-top:1px solid var(--line)}
+.gloss span{display:grid;align-content:start;line-height:1.3}.gloss b{font-size:18px}
+.made{font-size:20px;line-height:1.35;margin-bottom:4px}

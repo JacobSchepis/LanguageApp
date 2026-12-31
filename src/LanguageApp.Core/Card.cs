@@ -66,9 +66,10 @@ public sealed class Card
     public int Version { get; set; }
 }
 
-/// <summary>The parts of a card the learner can type. Meaning only counts for a new card.</summary>
+/// <summary>The parts of a card the learner can type. Meaning, Note and what is accepted only count for a new card.</summary>
 public sealed record CardText(string Language, string Topic, string Word, string Pronunciation, string English,
-    string Example = "", string ExampleEnglish = "", CardKind Kind = CardKind.Word, string Meaning = "", string Section = "");
+    string Example = "", string ExampleEnglish = "", CardKind Kind = CardKind.Word, string Meaning = "", string Section = "",
+    string Note = "", string Accepted = "", string AcceptedEnglish = "");
 
 public sealed record EditCard(CardText Text, int Version);
 

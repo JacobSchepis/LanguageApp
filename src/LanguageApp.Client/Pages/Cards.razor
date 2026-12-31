@@ -92,7 +92,7 @@
     List<Card> all => [.. Learner.InChoice];
     List<(LanguageApp.Core.Module Module, List<Entry> Entries)> found =>
         [.. Learner.Path.Modules.Where(m => topic == "" || m.Name == topic)
-            .Select(m => (m, m.Words.Concat(m.Sentences).Where(x => x.Cards.Any(Matches)).ToList())).Where(m => m.Item2.Count > 0)];
+            .Select(m => (m, m.Words.Concat(m.Sentences).Where(x => x.Cards.Any(c => Answers.Finds(search, c))).ToList())).Where(m => m.Item2.Count > 0)];
 
     void Toggle(string module) { if (!open.Remove(module)) open.Add(module); }
 
@@ -115,14 +115,6 @@
         if (choice != Learner.Choice) (choice, problem) = (Learner.Choice, null);
         if (topic != "" && !Learner.Topics.Contains(topic)) topic = "";
         StateHasChanged();
-    }
-
-    bool Matches(Card c)
-    {
-        var text = search.Trim();
-        var sound = Answers.Key(text, c.Language);
-        return text == "" || c.Word.Contains(text) || c.English.Contains(text, StringComparison.OrdinalIgnoreCase)
-                || sound != "" && Answers.Spellings(c.Pronunciation).Append(c.Word).Any(s => Answers.Key(s, c.Language).Contains(sound));
     }
 
     int Count(string status) => all.Count(c => Learner.Status(c) == status);

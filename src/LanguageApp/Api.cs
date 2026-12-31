@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using LanguageApp.Core;
 using LanguageApp.Data;
+using LanguageApp.Sentences;
 using Microsoft.EntityFrameworkCore;
 
 namespace LanguageApp;
@@ -20,7 +21,7 @@ public static class Api
             if (texts.Select(Problem).FirstOrDefault(p => p is not null) is { } problem) return Results.BadRequest(problem);
             var cards = texts.Select((text, i) =>
             {
-                var card = new Card { Id = Guid.CreateVersion7(), AddedUtc = time.GetUtcNow().UtcDateTime, Position = i, Meaning = text.Meaning };
+                var card = new Card { Id = Guid.CreateVersion7(), AddedUtc = time.GetUtcNow().UtcDateTime, Position = i, Meaning = text.Meaning, Note = text.Note.Trim(), Accepted = text.Accepted, AcceptedEnglish = text.AcceptedEnglish };
                 Apply(card, text);
                 return card;
             }).ToList();
@@ -59,6 +60,26 @@ public static class Api
             await db.Cards.Where(c => c.Id == id).ExecuteDeleteAsync();
             return Results.NoContent();
         });
+
+        // Can cost money, so it must stay behind the sign-in once the app is hosted.
+        api.MapPost("/sentences", async (SentenceRequest ask, AppDb db, ISentenceWriter writer, ILoggerFactory logs, CancellationToken cancel) =>
+        {
+            if (Problem(ask) is { } problem) return Results.BadRequest(problem);
+            var words = await db.Cards.AsNoTracking().Where(c => ask.Cards.Contains(c.Id) && c.Kind == CardKind.Word && ask.Languages.Contains(c.Language)).OrderBy(c => c.Position).ToListAsync(cancel);
+            if (words.Count == 0) return Results.BadRequest("Those words are no longer there. Choose them again.");
+            var known = (await db.Cards.AsNoTracking().Where(c => c.Kind == CardKind.Word && ask.Languages.Contains(c.Language) && c.Progress.State != CardState.New).ToListAsync(cancel))
+                .ExceptBy(ask.Cards, c => c.Id).OrderBy(_ => Random.Shared.Next()).Take(80).ToList();
+            try
+            {
+                var made = MadeSentence.Usable(await writer.WriteAsync(new(ask.Languages, words, known, ask.Avoid), cancel), ask.Languages, ask.Avoid);
+                return Results.Ok(new SentenceReply(made, writer.IsSample));
+            }
+            catch (SentenceException e)
+            {
+                logs.CreateLogger("Sentences").LogWarning(e, "No sentences were written");
+                return Results.Json(e.Message, statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
     }
 
     /// <summary>Saves only if nothing else has changed the card since the caller last saw it.</summary>
@@ -89,7 +110,15 @@ public static class Api
         : string.IsNullOrWhiteSpace(t.Word) || string.IsNullOrWhiteSpace(t.English) ? "A card needs a word and its English."
         : new[] { t.Topic, t.Section, t.Word, t.Pronunciation, t.English }.Any(s => s is null || s.Length > Card.MaxText)
             || t.Meaning is null || t.Meaning.Length > Card.MaxMeaning
-            || new[] { t.Example, t.ExampleEnglish }.Any(s => s is null || s.Length > Card.MaxExample) ? "Some text is missing or too long."
+            || new[] { t.Accepted, t.AcceptedEnglish }.Any(s => s is null || s.Length > Card.MaxAccepted)
+            || new[] { t.Example, t.ExampleEnglish, t.Note }.Any(s => s is null || s.Length > Card.MaxExample) ? "Some text is missing or too long."
+        : null;
+
+    static string? Problem(SentenceRequest ask) =>
+        ask.Languages is not { Length: > 0 } || ask.Languages.Except(Card.Languages).Any() || ask.Languages.Distinct().Count() != ask.Languages.Length ? "Choose at least one language."
+        : ask.Cards is not { Length: > 0 } ? "Choose some words first."
+        : ask.Cards.Length > MadeSentence.MostWords * 10 ? $"Choose up to {MadeSentence.MostWords} words."
+        : ask.Avoid is null || ask.Avoid.Length > MadeSentence.MostAvoided || ask.Avoid.Any(a => a is null || a.Length > Card.MaxText) ? "Too many sentences to avoid."
         : null;
 
     static bool Valid(Progress? p) =>

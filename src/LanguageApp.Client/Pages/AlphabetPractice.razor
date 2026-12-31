@@ -1,0 +1,57 @@
+@page "/alphabet/practise"
+@inject Learner Learner
+
+<PageTitle>@Heading</PageTitle>
+
+<div class="study">
+    <div class="bar">
+        <a href="@Back" style="color:#fff">@Heading</a>
+        <span class="counts">@round.Done of @round.Total</span>
+    </div>
+    @if (run.Current is not null)
+    {
+        <ExerciseRunner Run="run" OnMove="StateHasChanged" />
+    }
+    else
+    {
+        <div class="card">
+            <p class="en">Practice done</p>
+            @if (round.Missed.Count > 0)
+            {
+                <p class="ex">Worth another look:</p>
+                <ul class="list" style="align-self:stretch">
+                    @foreach (var c in round.Missed.DistinctBy(c => c.Word)) { <li><span class="w" lang="@Languages.Tag(c.Language)">@c.Word</span><span class="m" style="text-align:start">@(c.English == "" ? c.Pronunciation : c.English)</span></li> }
+                </ul>
+            }
+            else { <p class="ex">You got everything right first time.</p> }
+            <div class="row center"><button class="go" @onclick="Plan">Again</button><a class="btn" href="@Back">Back to the chart</a></div>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Language { get; set; }
+    /// <summary>Nothing for a mix of all.</summary>
+    [SupplyParameterFromQuery] public string? Group { get; set; }
+
+    LessonRun run = new(new([], []));
+    (string, string?)? planned;
+
+    Lesson round => run.Lesson;
+    string Script => Languages.All.Contains(Language) ? Language! : Learner.Chosen[0];
+    string Heading => Group is null ? Alphabet.Title(Script) : $"{Alphabet.Title(Script)}: {Group}";
+    string Back => $"alphabet?language={Script}";
+
+    protected override void OnParametersSet()
+    {
+        if (planned == (Script, Group)) return;
+        planned = (Script, Group);
+        Plan();
+    }
+
+    void Plan()
+    {
+        var letters = Letters.In(Script).FirstOrDefault(g => g.Name == Group)?.Letters ?? Letters.All(Script);
+        run = new(new([], Letters.Practise(letters, Script, Learner.Cards, Random.Shared)));
+    }
+}

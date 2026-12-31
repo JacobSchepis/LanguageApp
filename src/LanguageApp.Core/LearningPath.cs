@@ -3,6 +3,8 @@ namespace LanguageApp.Core;
 /// <summary>One thing to learn, with its cards in the chosen languages. There can be several in one language, such as 哥哥 and 弟弟 for "brother".</summary>
 public sealed record Entry(IReadOnlyList<Card> Cards)
 {
+    /// <summary>Tells entries apart, whichever languages are chosen.</summary>
+    public string Key => Cards[0].Meaning is { Length: > 0 } meaning ? meaning : Cards[0].Id.ToString();
     public CardKind Kind => Cards[0].Kind;
     /// <summary>What is worth knowing about it in these languages.</summary>
     public string Note => Notes(Cards);

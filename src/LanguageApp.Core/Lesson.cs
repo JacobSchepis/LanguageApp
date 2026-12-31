@@ -27,6 +27,8 @@ public sealed record MatchPair(Card Tests, Phrase Left, Phrase Right);
 /// <param name="Pairs">For Match.</param>
 public sealed record Exercise(ExerciseKind Kind, Direction Direction, Card Tests, Phrase Prompt, Phrase Answer, Marking Marking)
 {
+    /// <summary>What to do, in place of the usual instruction.</summary>
+    public string Ask { get; init; } = "";
     public IReadOnlyList<Phrase> Options { get; init; } = [];
     public IReadOnlyList<Tile> Tiles { get; init; } = [];
     public IReadOnlyList<MatchPair> Pairs { get; init; } = [];
@@ -52,10 +54,12 @@ public sealed class Lesson(IReadOnlyList<Card> newWords, IReadOnlyList<Exercise>
     public void Forgive(Card card) => missed.RemoveAll(m => m.Id == card.Id);
 
     /// <summary>Leaves out every exercise of one kind that is still to come. They count for nothing, right or wrong.</summary>
-    public void Drop(ExerciseKind kind)
+    public void Drop(ExerciseKind kind) => Drop(e => e.Kind == kind);
+
+    public void Drop(Func<Exercise, bool> unwanted)
     {
         var before = waiting.Count;
-        waiting = new(waiting.Where(e => e.Kind != kind));
+        waiting = new(waiting.Where(e => !unwanted(e)));
         Total -= before - waiting.Count;
     }
 

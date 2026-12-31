@@ -1,0 +1,220 @@
+@page "/practise/sentences"
+@implements IDisposable
+@inject Learner Learner
+
+<PageTitle>Make sentences</PageTitle>
+
+<div class="study" style="@(stage == Stage.Choosing ? "max-width:1080px" : null)">
+    @if (stage is not Stage.Practising and not Stage.Done) { <PractiseTabs Making="true" /> }
+
+    @switch (stage)
+    {
+        case Stage.Choosing:
+            <div class="sheetlike" style="width:100%">
+                <h2>Make sentences</h2>
+                <p class="sub">Choose some words, and get new sentences that combine them.</p>
+                <WordPicker Path="path" Picked="picked" PickedChanged="p => picked = p" />
+                <div class="makebar">
+                    @if (problem != "") { <p role="alert" class="err">@problem</p> }
+                    <button class="go" disabled="@(picked.Count == 0)" @onclick="Make">Make sentences</button>
+                </div>
+            </div>
+            break;
+
+        case Stage.Writing:
+            <div class="card" role="status"><p class="en">Writing your sentences…</p><p class="ex">This can take a minute.</p></div>
+            break;
+
+        case Stage.Ready:
+            <div class="sheetlike" style="width:100%">
+                <h2>@sentences.Count @(sentences.Count == 1 ? "sentence is" : "sentences are") ready</h2>
+                <p class="sub">@Origin</p>
+                <DirectionPicker OnChange="Plan" />
+                @if (lesson.Total == 0) { <p class="sub">Tick at least one direction.</p> }
+                <div class="row" style="margin-top:18px"><button class="go" disabled="@(lesson.Total == 0)" @onclick="() => stage = Stage.Practising">Begin</button><button @onclick="Choose">Change words</button></div>
+                @if (unfamiliar.Count > 0)
+                {
+                    <h3>Words you may not know</h3>
+                    <ul class="list">
+                        @foreach (var (language, w) in unfamiliar)
+                        {
+                            <li><span class="w" lang="@Languages.Tag(language)">@w.Text</span><span class="m">@w.Meaning<Sound Text="@w.Sound" Language="@language" Word="@w.Text" /></span></li>
+                        }
+                    </ul>
+                }
+            </div>
+            break;
+
+        case Stage.Practising when run.Current is not null:
+            <div class="bar">
+                <button class="plain" @onclick="Choose">Stop</button>
+                <label class="chk"><input type="checkbox" checked="@(!Learner.HideSounds)" @onchange="x => Learner.SetHideSounds(x.Value is not true)" />Show pronunciation</label>
+                <span class="counts">@lesson.Done of @lesson.Total</span>
+            </div>
+            <ExerciseRunner Run="run" OnMove="FinishIfOver" OnDispute="Accept">
+                <Extra Context="e">
+                    <button @onclick="() => Reject(e.Tests.Meaning)">This seems off</button>
+                    @if (WordsOf(e.Tests) is { Length: > 0 } words)
+                    {
+                        <div class="gloss">
+                            @foreach (var w in words) { <span><b lang="@Languages.Tag(e.Tests.Language)">@w.Text</b><Sound Text="@w.Sound" Language="@e.Tests.Language" Word="@w.Text" CanPeek="false" /><small>@w.Meaning</small></span> }
+                        </div>
+                    }
+                </Extra>
+            </ExerciseRunner>
+            break;
+
+        default:
+            <div class="sheetlike" style="width:100%">
+                <h2>Done</h2>
+                <p class="sub">Keep the sentences you like. They go into a module called @MadeSentence.Module and come back in Practise.</p>
+                @if (problem != "") { <p role="alert" class="err">@problem</p> }
+                <ul class="list">
+                    @foreach (var s in sentences)
+                    {
+                        <li @key="s.Meaning">
+                            <div class="m">
+                                @foreach (var c in s.Cards) { <div class="made"><b lang="@Languages.Tag(c.Language)">@c.Word</b><Sound Text="@c.Pronunciation" Language="@c.Language" Word="@c.Word" /></div> }
+                                <small>@s.Cards[0].English</small>
+                            </div>
+                            @if (kept.Contains(s.Meaning)) { <span>Kept</span> }
+                            else
+                            {
+                                <button disabled="@busy" aria-label="Keep: @s.Cards[0].English" @onclick="() => Keep(s)">Keep</button>
+                                <button class="plain" disabled="@busy" aria-label="Seems off: @s.Cards[0].English" @onclick="() => Reject(s.Meaning)">Seems off</button>
+                            }
+                        </li>
+                    }
+                </ul>
+                <div class="row" style="margin-top:18px">
+                    <button class="go" disabled="@busy" @onclick="Make">More with these words</button>
+                    <button disabled="@busy" @onclick="Choose">Change words</button>
+                </div>
+            </div>
+            break;
+    }
+</div>
+
+@code {
+    enum Stage { Choosing, Writing, Ready, Practising, Done }
+
+    /// <param name="Cards">One for each language.</param>
+    sealed record Made(string Meaning, List<Card> Cards, MadeSentence Source);
+
+    Stage stage;
+    LearningPath path = null!;
+    IReadOnlyList<Entry> picked = [];
+    List<Made> sentences = [];
+    List<(string Language, MadeWord Word)> unfamiliar = [];
+    readonly List<string> seen = [];     // so that asking again brings new ones
+    readonly HashSet<string> kept = [];
+    LessonRun run = new(new([], []));
+    string choice = "", problem = "";
+    bool isSample, busy;
+    int request;
+
+    Lesson lesson => run.Lesson;
+
+    string Origin => isSample
+        ? "The AI is not set up yet, so these are samples from your modules that fit your words."
+        : "These were written by AI, so one may be wrong or sound odd. Use \"This seems off\" to drop it.";
+
+    protected override void OnInitialized()
+    {
+        choice = Learner.Choice;
+        path = Learner.Path;
+        Learner.Changed += Update;
+    }
+
+    void Choose() => (stage, problem, path) = (Stage.Choosing, "", Learner.Path);
+
+    async Task Make()
+    {
+        var mine = ++request;
+        (stage, problem) = (Stage.Writing, "");
+        Learner.ScrollToTop();
+        var (reply, wrong) = await Learner.MakeSentencesAsync(picked, seen);
+        if (mine != request) return;     // the languages changed meanwhile
+        if (reply is not { Sentences.Length: > 0 })
+        {
+            Choose();
+            problem = wrong ?? (seen.Count > 0 ? "There are no more new sentences for these words. Choose some others." : "Nothing came back for these words. Choose some others.");
+            return;
+        }
+        isSample = reply.IsSample;
+        sentences = [.. reply.Sentences.Select(s => { var cards = s.ToCards(); return new Made(cards[0].Meaning, cards, s); })];
+        seen.AddRange(reply.Sentences.Select(s => s.English));
+        kept.Clear();
+        unfamiliar = Unfamiliar();
+        Plan();
+        stage = Stage.Ready;
+    }
+
+    /// <summary>Words in the sentences that the learner has not started, so that none comes as a surprise.</summary>
+    List<(string, MadeWord)> Unfamiliar()
+    {
+        var met = Learner.Cards.Where(c => c.Progress.State != CardState.New).Select(c => (c.Language, Answers.Key(c.Word, c.Language))).ToHashSet();
+        return [.. sentences.SelectMany(s => s.Source.In).SelectMany(v => v.Words.Select(w => (v.Language, Word: w)))
+            .Where(x => !met.Contains((x.Language, Answers.Key(x.Word.Text, x.Language))))
+            .DistinctBy(x => (x.Language, Answers.Key(x.Word.Text, x.Language))).OrderBy(x => Array.IndexOf(Languages.All, x.Language))];
+    }
+
+    void Plan() => run = new(Learner.PlanSentences([.. sentences.SelectMany(s => s.Cards)]));
+
+    MadeWord[] WordsOf(Card c) => sentences.FirstOrDefault(s => s.Meaning == c.Meaning)?.Source.In.First(v => v.Language == c.Language).Words ?? [];
+
+    void FinishIfOver()
+    {
+        if (lesson.Current is not null) return;
+        stage = Stage.Done;
+        Learner.ScrollToTop();
+    }
+
+    /// <summary>Saves the learner's own answer with the sentence, if that is kept.</summary>
+    void Accept(Disputed d)
+    {
+        var tested = d.Exercise.Tests;
+        foreach (var c in sentences.First(s => s.Meaning == tested.Meaning).Cards)
+        {
+            if (d.Exercise.Answer.Language == Direction.English) c.AcceptedEnglish = With(c.AcceptedEnglish);
+            else if (c.Id == tested.Id) c.Accepted = With(c.Accepted);
+        }
+        string With(string lines) => string.Join('\n', Marking.Lines(lines).Union([d.Given]));
+    }
+
+    /// <summary>Takes a sentence out of the practice for good.</summary>
+    void Reject(string meaning)
+    {
+        sentences.RemoveAll(s => s.Meaning == meaning);
+        if (stage == Stage.Practising)
+        {
+            run.Drop(e => e.Tests.Meaning == meaning);
+            FinishIfOver();
+        }
+    }
+
+    async Task Keep(Made s)
+    {
+        if (busy) return;
+        (busy, problem) = (true, "");
+        if (await Learner.KeepAsync(s.Cards, c => !lesson.HasMissed(c)) is { } wrong) problem = wrong;
+        else kept.Add(s.Meaning);
+        busy = false;
+    }
+
+    void Update()
+    {
+        if (choice != Learner.Choice)
+        {
+            choice = Learner.Choice;
+            request++;
+            Choose();
+            // The same words in the languages now chosen.
+            var words = path.Modules.SelectMany(m => m.Words).DistinctBy(e => e.Key).ToDictionary(e => e.Key);
+            picked = [.. picked.Select(p => words.GetValueOrDefault(p.Key)).OfType<Entry>()];
+        }
+        StateHasChanged();
+    }
+
+    public void Dispose() => Learner.Changed -= Update;
+}

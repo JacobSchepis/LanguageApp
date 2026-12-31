@@ -16,7 +16,7 @@ A Duolingo-like web app tailored to them, for **Bangla** (knows very little), **
 ## Where things stand
 
 - `prototype/` works as plain HTML, CSS and JavaScript. It relied on Claude's artifact hosting for sign-in, database, AI and some voice, and none of that carries over.
-- The real app is in `src/`, with tests in `tests/`. Modules, lessons, practice and the word list work locally on SQLite, and progress is saved on the server. The reader, writing pages, AI, sign-in and Azure voices are not built.
+- The real app is in `src/`, with tests in `tests/`. Modules, lessons, practice, the alphabet charts and the word list work locally on SQLite, and progress is saved on the server. Make sentences works with sample sentences and is ready for Claude, but has never been run with a real key. The reader, writing pages, sign-in and Azure voices are not built.
 - No Azure resources exist, and there is no GitHub remote.
 - A hosted copy of the prototype is still on the owner's Claude account, private to them. Any progress saved there is not in this repo.
 
@@ -28,11 +28,11 @@ The prototype was tested in a browser with fake AI and storage: study, grading, 
 
 1. ~~Blazor or Angular?~~ **Settled 2026-12-29: Blazor.**
 2. **Bangladesh or West Bengal Bangla?** The starter cards assume Bangladesh (পানি, not জল).
-3. **AI provider:** Claude or Azure OpenAI. Billed by use, separately from any Claude plan.
+3. ~~AI provider?~~ **Settled 2026-12-29: Claude.** Billed by use, separately from any Claude plan. No key exists yet.
 4. **Monthly budget** for Azure and AI. Check current prices before choosing tiers.
 5. **Sign-in:** Microsoft or Google account.
 
-Question 3 comes next: the reader needs it.
+Question 4 comes next: no key should be added before the owner has agreed to the cost.
 
 ## Proposed setup
 
@@ -44,7 +44,7 @@ The owner has confirmed Blazor. The rest was recommended and not objected to; Ap
 | Backend | ASP.NET Core API in the same solution | Keeps AI and speech keys on the server |
 | Data | EF Core: SQLite in development, Azure SQL when hosted | Migrations differ between the two, so test against SQL Server before deploying |
 | Sign-in | External account, allow-listed to the owner | No passwords; nobody else can spend AI credit |
-| AI | One interface with swappable providers | Keeps question 3 open |
+| AI | Claude, behind `ISentenceWriter` | Samples stand in while there is no key |
 | Voice | Azure AI Speech | Bangla audio cannot depend on the device; the dev PC's browser had no Bangla voice |
 | Hosting | Azure App Service | Simple deployment |
 
@@ -56,7 +56,9 @@ Found on the machine: .NET SDK 10.0.405 and 8.0, Azure CLI, Azure Functions tool
 - `src/LanguageApp`: server. `Api.cs` has the endpoints, `Data/` the database, migrations and first-run seeding.
 - `src/LanguageApp.Client`: pages that run in the browser. `Learner.cs` holds the shared state and does the saving.
 
-Pages: Modules (home, a path) → a module's groups → a Lesson on the module or on one group. Practise brings back words from every module. All words is where words are added and edited. Exercises shows every kind of exercise.
+Every page with exercises that count or are practised uses `ExerciseRunner`, on top of `LessonRun` in Core: answering, misses, "My answer was right too", moving on. The page only decides what a result means. The Exercises page shows single demos and does not need it. Searching for words is `Answers.Finds`, wherever there is a search box.
+
+Pages: Modules (home, a path) → a module's groups → a Lesson on the module or on one group. Practise brings back words from every module, and its second tab, Make sentences, combines words the learner picks. All words is where words are added and edited. Alphabet has the Bangla and Hindi scripts and the Mandarin radicals. Exercises shows every kind of exercise.
 
 Decisions made while building:
 
@@ -107,6 +109,20 @@ A card is new, learning or in review. Ease starts at 2.5 and never goes below 1.
 - Exercises only use Again and Good. Hard and Easy are left in `Scheduler` from the flashcards.
 - "Day" means the learner's local day. The server must not use UTC or its own clock's day.
 
+### Make sentences (`/practise/sentences`)
+
+The owner's idea (2026-12-29): choose words or groups, or a preset, and have AI write sentences that combine them.
+
+- The browser sends card ids, not text. `POST /api/sentences` looks the words up, adds up to 80 started words as filling, and returns up to 8 sentences in every chosen language, with other right answers and the meaning of each word.
+- `ISentenceWriter` has two versions. `ClaudeWriter` is used once `Claude:ApiKey` is set; `Claude:Model` is optional and defaults to `claude-opus-5-6`. Otherwise `SampleWriter` picks existing sentences from the modules, so nothing wrong is learned from a sample. The page says which one it was.
+- The key is read only from that setting, never from `ANTHROPIC_API_KEY`, so the app cannot spend by accident. Tests blank it. To set it locally: `dotnet user-secrets set "Claude:ApiKey" "<key>" --project src/LanguageApp`.
+- `MadeSentence.Usable` checks everything a writer returns and drops what could not be practised. It cannot judge whether a sentence is natural or correct, so the learner can drop one with "This seems off".
+- Results do not change the schedule of the words, because a missed sentence does not show which word was the trouble. A kept sentence becomes ordinary cards in the module "My sentences" and starts on the schedule.
+- Presets are in `WordPreset`. The situations name modules and groups, so renaming those in the starter content means changing them there too.
+- Letters and radicals do not combine into sentences, so picking them adds words that contain them.
+- The endpoint can cost money and there is no sign-in yet. **Do not host it before there is one.**
+- To judge with the owner when a key exists: how natural the Bangla is, the difficulty, the waiting time and the real cost of a request (the server logs the tokens).
+
 ### Reader (`sentences`, `pages`, `mixPage`, `ruby`)
 
 **The plan has changed since the prototype** (discussed with the owner, 2026-12-29). They want excerpts, later perhaps books, that are mostly English with some words or phrases in Bangla or Mandarin, and that shift towards the language as they learn more words. So what gets swapped depends on the words they know from lessons, not on a fixed percentage of sentences. Proposed stages: single words (mostly nouns, because Bangla endings and word order change), then phrases, then whole sentences. The notes below describe the prototype's sentence version; the last stage can reuse them.
@@ -138,7 +154,9 @@ Pronunciation above words needs `ruby-align: center` and an inline-block wrapper
 ## Content
 
 - `content/starter-cards.json`: 20 modules with 273 meanings (155 words, 118 phrases or sentences), as 277 Bangla, 279 Hindi and 283 Mandarin cards, with notes and accepted answers. The words are in 53 groups. The order in the file is the path order.
-- `content/bangla-letters.json`: 82 letters, vowel signs, joined letters and numerals.
+- `content/bangla-letters.json` (86) and `content/hindi-letters.json` (91): letters, vowel signs, other signs, common joined letters (not all of them) and numerals, in groups.
+- `content/radicals.json`: the 214 traditional radicals in order, 40 of them also in five "Start with these" groups. A test checks the characters against Unicode's list. Meanings, pinyin and examples still need a check by someone who knows them.
+- These three are built into `LanguageApp.Core`, not stored in the database. `Letters` makes the charts and the practice. Example words come from the starter cards. Practice results are not saved or scheduled.
 
 These were written by Claude and have **not been checked by a native speaker**.
 
@@ -147,7 +165,7 @@ These were written by Claude and have **not been checked by a native speaker**.
 1. Done: solution with a shared library, server, client and tests.
 2. Done: scheduling in the shared library.
 3. Done: words and progress on SQLite, seeded from `content/`.
-4. Done: modules as one path shared by both languages, with words, sentences, lessons and mixed tests. Next: AI interface and the reader that grows with known words. Judge real output with the owner early: translation quality and difficulty are the biggest unknowns.
+4. Done: modules as one path shared by both languages, with words, sentences, lessons and mixed tests. Make sentences is built and waits for a key. Next: the reader that grows with known words. Judge real output with the owner early: translation quality and difficulty are the biggest unknowns.
 5. Sign-in, then Azure deployment, once prices are agreed.
 6. Azure voices, then the writing pages.
 7. Later: speaking practice with pronunciation feedback.

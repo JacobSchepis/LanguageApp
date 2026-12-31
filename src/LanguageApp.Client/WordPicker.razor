@@ -1,0 +1,109 @@
+@inject Learner Learner
+
+@* Choosing words to make sentences from: a preset, whole groups, letters or single words. *@
+<h3>Quick picks</h3>
+<div class="presets">
+    @foreach (var p in WordPreset.All)
+    {
+        <button @key="p.Name" @onclick="() => Use(p)"><b>@p.Name</b><small>@p.About</small></button>
+    }
+</div>
+
+<div class="row listhead"><h3>Your words</h3><span>@Picked.Count of @MadeSentence.MostWords</span></div>
+@if (Picked.Count == 0) { <p class="sub">Use a quick pick, or choose groups and words below.</p> }
+else
+{
+    <div class="chips">
+        @foreach (var e in Picked)
+        {
+            <button @key="e.Key" class="chip on" aria-label="Remove @e.Title" @onclick="() => Change(Picked.Where(p => p.Key != e.Key))">@foreach (var l in Learner.Chosen) { <span lang="@Languages.Tag(l)">@e.Cards.FirstOrDefault(c => c.Language == l)?.Word</span> } <small>@e.Title</small><i aria-hidden="true">×</i></button>
+        }
+        <button class="plain" @onclick="() => Change([])">Clear all</button>
+    </div>
+}
+@if (message != "") { <p role="status" class="err">@message</p> }
+
+<h3>Add words</h3>
+<div class="filters">
+    <input type="search" @bind="search" @bind:event="oninput" placeholder="Search for a word" aria-label="Search for a word" />
+    <select aria-label="Add words with certain letters" @key="reset" @onchange="AddLetters">
+        <option value="">Words with certain letters</option>
+        @foreach (var l in Learner.Chosen)
+        {
+            <optgroup label="@(l == "zh" ? "Mandarin radicals" : $"{Languages.Name(l)} letters")">
+                @foreach (var (i, g) in Letters.In(l).Index()) { <option value="@($"{l}:{i}")">@g.Name</option> }
+            </optgroup>
+        }
+    </select>
+</div>
+@if (search.Trim() != "")
+{
+    var found = Found().Take(24).ToList();
+    @if (found.Count == 0) { <p class="sub">No word matches.</p> }
+    <div class="chips">@foreach (var e in found) { @WordChip(e) }</div>
+}
+else
+{
+    @foreach (var m in Path.Modules.Where(m => m.Words.Count > 0))
+    {
+        <section class="shelf" @key="m.Name">
+            <h3><button aria-expanded="@(open == m.Name ? "true" : "false")" @onclick="@(() => open = open == m.Name ? "" : m.Name)"><span>@m.Name</span><small>@Tally(m)</small></button></h3>
+            @if (open == m.Name)
+            {
+                @foreach (var g in LearningPath.Sections(m.Words))
+                {
+                    var all = g.Entries.All(IsPicked);
+                    <div class="row listhead" style="margin:6px 0"><h4 style="margin:0">@(g.Name == "" ? "Other words" : g.Name)</h4><button @onclick="() => Toggle(g.Entries, !all)">@(all ? "Remove all" : "Add all")</button></div>
+                    <div class="chips" style="margin-bottom:14px">@foreach (var e in g.Entries) { @WordChip(e) }</div>
+                }
+            }
+        </section>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public LearningPath Path { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<Entry> Picked { get; set; } = [];
+    [Parameter] public EventCallback<IReadOnlyList<Entry>> PickedChanged { get; set; }
+
+    string search = "", open = "", message = "";
+    int reset;
+
+    bool IsPicked(Entry e) => Picked.Any(p => p.Key == e.Key);
+    string Tally(Module m) => m.Words.Count(IsPicked) is > 0 and var n ? $"{n} chosen" : $"{m.Words.Count} words";
+
+    RenderFragment WordChip(Entry e) =>@<button @key="e.Key" class="chip @(IsPicked(e) ? "on" : null)" aria-pressed="@(IsPicked(e) ? "true" : "false")" @onclick="() => Toggle([e], !IsPicked(e))">@foreach (var l in Learner.Chosen) { <span lang="@Languages.Tag(l)">@e.Cards.FirstOrDefault(c => c.Language == l)?.Word</span> } <small>@e.Title</small></button>;
+
+    IEnumerable<Entry> Found() => Path.Modules.SelectMany(m => m.Words).Where(e => e.Cards.Any(c => Answers.Finds(search, c)));
+
+    Task Change(IEnumerable<Entry> picked, string note = "")
+    {
+        message = note;
+        return PickedChanged.InvokeAsync([.. picked]);
+    }
+
+    Task Toggle(IReadOnlyList<Entry> entries, bool add) => add ? Add(entries) : Change(Picked.Where(p => entries.All(e => e.Key != p.Key)));
+
+    Task Add(IEnumerable<Entry> entries, string ifNone = "")
+    {
+        var more = entries.Where(e => !IsPicked(e)).DistinctBy(e => e.Key).ToList();
+        var room = MadeSentence.MostWords - Picked.Count;
+        return Change(Picked.Concat(more.Take(room)), more.Count == 0 ? ifNone : more.Count > room ? $"That is the limit of {MadeSentence.MostWords} words. Remove some to add others." : "");
+    }
+
+    /// <summary>A preset replaces what was chosen, and can then be added to.</summary>
+    Task Use(WordPreset preset)
+    {
+        var words = preset.Pick(Path, Random.Shared).Take(MadeSentence.MostWords).ToList();
+        return words.Count > 0 ? Change(words) : Change(Picked, $"There are no words for \"{preset.Name}\" yet.");
+    }
+
+    Task AddLetters(ChangeEventArgs e)
+    {
+        if (e.Value is not string { Length: > 0 } value) return Task.CompletedTask;
+        reset++;     // back to its label
+        var (language, group) = (value[..2], Letters.In(value[..2])[int.Parse(value[3..])]);
+        var cards = Letters.Words(group, language, Learner.Cards).Select(c => c.Id).ToHashSet();
+        return Add(Path.Modules.SelectMany(m => m.Words).Where(w => w.Cards.Any(c => cards.Contains(c.Id))), $"No new words here have the letters in \"{group.Name}\".");
+    }
+}

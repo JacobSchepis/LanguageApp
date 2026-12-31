@@ -1,0 +1,71 @@
+@page "/alphabet"
+@implements IDisposable
+@inject Learner Learner
+
+<PageTitle>@Title(Shown)</PageTitle>
+
+<div class="sheetlike">
+    <h2>@Title(Shown)</h2>
+    @if (Learner.Mixed)
+    {
+        <div class="row" role="group" aria-label="Alphabet" style="margin:10px 0 14px">
+            @foreach (var l in Learner.Chosen) { <a class="btn @(l == Shown ? "go" : null)" aria-current="@(l == Shown ? "page" : null)" href="@($"alphabet?language={l}")">@Languages.Name(l)</a> }
+        </div>
+    }
+    @foreach (var p in About(Shown)) { <p class="sub">@p</p> }
+    <p><a class="btn go" href="@Address(null)">Practise a mix</a></p>
+
+    @{ var part = ""; }
+    @foreach (var g in Letters.In(Shown))
+    {
+        @if (g.Part != part) { part = g.Part; <h3 class="part">@part</h3> }
+        <section class="group" @key="(Shown, g.Name)">
+            <div class="row listhead" style="margin-top:18px"><h4 style="margin:0">@g.Name</h4><a class="btn" aria-label="Practise @g.Name" href="@Address(g.Name)">Practise</a></div>
+            <ul class="letters @(Shown == "zh" ? "radicals" : null)">
+                @foreach (var x in g.Letters)
+                {
+                    <li @key="x.Text">
+                        <div class="glyph"><b lang="@Languages.Tag(Shown)">@x.Text</b>
+                            @if (x.Forms is { } forms) { <span lang="@Languages.Tag(Shown)">@string.Join(" ", forms)</span> }
+                            @if (Learner.CanSay(Shown)) { <button class="mini" aria-label="Listen to @x.Text" title="Listen" @onclick="() => Learner.Speak(x.Text, Shown)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" /></svg></button> }
+                        </div>
+                        @if (x.IsRadical)
+                        {
+                            <div class="says">@x.Meaning</div>
+                            <Sound Text="@x.Sound" Language="@Shown" Word="@x.Text" />
+                            @if (x.Examples is { } seen) { <small>in <span lang="@Languages.Tag(Shown)">@string.Join(" ", seen)</span></small> }
+                        }
+                        else
+                        {
+                            <div class="says">@x.Sound</div>
+                            @if (Letters.Example(x, Shown, Learner.Cards) is { } word) { <small><span lang="@Languages.Tag(Shown)">@word.Word</span> @word.English</small> }
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Language { get; set; }
+
+    /// <summary>The one asked for, if it is being learned.</summary>
+    string Shown => Learner.Chosen.Contains(Language) ? Language! : Learner.Chosen[0];
+
+    public static string Title(string language) => language == "zh" ? "Mandarin radicals" : $"{Languages.Name(language)} alphabet";
+    string Address(string? group) => $"alphabet/practise?language={Shown}" + (group is null ? "" : $"&group={Uri.EscapeDataString(group)}");
+
+    static string[] About(string language) => language switch
+    {
+        "bn" => ["Each consonant comes with a vowel, usually ô: ক alone is kô. A sign added to it changes the vowel, as in কি, ki. Vowels have letters of their own for when no consonant comes before them.",
+            "An h after a letter means a puff of air. A dot under it means the tongue curls back."],
+        "hi" => ["Each consonant comes with a short a: क alone is ka. A sign added to it changes the vowel, as in कि, ki. Vowels have letters of their own for when no consonant comes before them.",
+            "An h after a letter means a puff of air. A dot under it means the tongue curls back, and a line over a vowel means it is long."],
+        _ => ["Mandarin has no alphabet. Its characters are built from parts, and every character is filed under one part called its radical, which often hints at the meaning: 河, river, has 氵, water.",
+            "The smaller shapes beside a radical are how it looks inside a character, or its traditional form. The full list is in the traditional order, so its stroke counts are for the traditional forms."]
+    };
+
+    protected override void OnInitialized() => Learner.Changed += StateHasChanged;
+    public void Dispose() => Learner.Changed -= StateHasChanged;
+}

@@ -22,4 +22,21 @@ public class AnswerTests
 
     [Fact]
     public void Punctuation_alone_never_matches_a_card_without_pronunciation() => Assert.Equal(Mark.Wrong, Check("?", "না", "", "bn"));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" BOY ")]
+    [InlineData("लड़")]
+    [InlineData("laṛkā")]
+    [InlineData("larka")]
+    [InlineData("ladka")]     // the word picker used to miss this one
+    public void A_search_finds_a_word_however_it_is_spelled(string search) =>
+        Assert.True(Answers.Finds(search, new Card { Language = "hi", Word = "लड़का", Pronunciation = "laṛkā", English = "boy" }));
+
+    [Theory]
+    [InlineData("girl")]
+    [InlineData("ladki")]
+    [InlineData("?")]
+    public void A_search_leaves_other_words_out(string search) =>
+        Assert.False(Answers.Finds(search, new Card { Language = "hi", Word = "लड़का", Pronunciation = "laṛkā", English = "boy" }));
 }

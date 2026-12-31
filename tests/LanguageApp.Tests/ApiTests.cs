@@ -15,7 +15,8 @@ public sealed class ApiTests : IDisposable
     readonly HttpClient http;
 
     public ApiTests() { app = Start(); http = app.CreateClient(); }
-    WebApplicationFactory<Program> Start() => new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseSetting("ConnectionStrings:Database", $"Data Source={file}"));
+    WebApplicationFactory<Program> Start() => new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseSetting("ConnectionStrings:Database", $"Data Source={file}")
+        .UseSetting("Claude:ApiKey", ""));     // never the real one, which costs money
     public void Dispose() { app.Dispose(); SqliteConnection.ClearAllPools(); File.Delete(file); }
 
     async Task<List<Card>> Cards(HttpClient? client = null) => (await (client ?? http).GetFromJsonAsync<List<Card>>("/api/cards"))!;
@@ -155,5 +156,40 @@ public sealed class ApiTests : IDisposable
         var card = (await Cards())[0];
         var bad = new SaveProgress(Progress.None with { State = CardState.Review }, 0);
         Assert.Equal(HttpStatusCode.BadRequest, (await http.PutAsJsonAsync($"/api/cards/{card.Id}/progress", bad)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Without_a_key_sentences_are_samples_that_use_the_words()
+    {
+        var cards = await Cards();
+        var words = cards.Where(c => c.Kind == CardKind.Word && c.Section == "Everyday basics").Select(c => c.Id).ToArray();
+        async Task<SentenceReply> Ask(string[] avoid) => (await (await http.PostAsJsonAsync("/api/sentences", new SentenceRequest(["bn", "hi", "zh"], words, avoid))).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<SentenceReply>())!;
+
+        var reply = await Ask([]);
+        Assert.True(reply.IsSample);
+        Assert.InRange(reply.Sentences.Length, 4, MadeSentence.PerRequest);
+        Assert.All(reply.Sentences, s => Assert.Equal(["bn", "hi", "zh"], s.In.Select(v => v.Language)));
+        Assert.Contains(reply.Sentences[0].In, v => cards.Any(c => words.Contains(c.Id) && c.Language == v.Language && MadeSentence.Uses(v.Text, c)));
+        Assert.Contains(reply.Sentences, s => s.In.Any(v => v.Words.Length > 0));
+
+        var seen = reply.Sentences.Select(s => s.English).ToArray();
+        Assert.Empty((await Ask(seen)).Sentences.Select(s => s.English).Intersect(seen));
+    }
+
+    [Fact]
+    public async Task Bad_requests_for_sentences_are_refused()
+    {
+        var word = (await Cards()).First(c => c.Kind == CardKind.Word).Id;
+        foreach (var ask in new SentenceRequest[] { new([], [word], []), new(["fr"], [word], []), new(["bn"], [], []), new(["bn"], [Guid.NewGuid()], []), new(["bn"], [word], null!), new(["bn"], [word], [new string('a', 500)]) })
+            Assert.Equal(HttpStatusCode.BadRequest, (await http.PostAsJsonAsync("/api/sentences", ask)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_kept_sentence_keeps_its_other_answers()
+    {
+        var text = new CardText("zh", MadeSentence.Module, "我喝茶。", "wǒ hē chá", "I drink tea", Kind: CardKind.Sentence, Meaning: "abc", Note: "A tip", Accepted: "我在喝茶。", AcceptedEnglish: "I am drinking tea");
+        (await http.PostAsJsonAsync("/api/cards", new[] { text })).EnsureSuccessStatusCode();
+        var card = (await Cards()).Single(c => c.Topic == MadeSentence.Module);
+        Assert.Equal(("A tip", "我在喝茶。", "I am drinking tea"), (card.Note, card.Accepted, card.AcceptedEnglish));
     }
 }

@@ -6,4 +6,10 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\content\bangla-letters.json" LogicalName="bangla-letters.json" />
+    <EmbeddedResource Include="..\..\content\hindi-letters.json" LogicalName="hindi-letters.json" />
+    <EmbeddedResource Include="..\..\content\radicals.json" LogicalName="radicals.json" />
+  </ItemGroup>
+
 </Project>

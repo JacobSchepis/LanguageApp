@@ -1,0 +1,9 @@
+@* The two ways to practise. *@
+<div class="row ways" role="group" aria-label="What to practise">
+    <a class="btn @(Making ? null : "go")" aria-current="@(Making ? null : "page")" href="practise">Words that are due</a>
+    <a class="btn @(Making ? "go" : null)" aria-current="@(Making ? "page" : null)" href="practise/sentences">Make sentences</a>
+</div>
+
+@code {
+    [Parameter] public bool Making { get; set; }
+}
